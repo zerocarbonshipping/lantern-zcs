@@ -51,6 +51,13 @@ def test_plot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         (PLOT + "customize_runs:\n  base: {name: Base, color: not_a_colour}\n", "'not_a_colour' is neither a colour name"),
         (PLOT + "theme:\n  swatches: {accent: teal}\n", "the swatches accent are not hex values"),
         (PLOT + "    cumulative: true\n    per: global.transport_work\n", "has both cumulative and per"),
+        (PLOT + "    draw: band\n", "a band layer of plot 'main_emission' needs two series"),
+        (
+            PLOT.replace("global.total_equivalent_wtw", "[fleet.lowest_speed, fleet.highest_speed]")
+            + "    draw: band\n    split_by: attribute\n",
+            "and no split_by attribute",
+        ),
+        (PLOT + "    cap: threshold\n", "series 'threshold' is not 'kind.attribute'"),
     ],
     ids=[
         "not a mapping",
@@ -66,6 +73,9 @@ def test_plot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         "colour",
         "swatch",
         "cumulative per",
+        "band of one series",
+        "band split by attribute",
+        "cap without kind",
     ],
 )
 def test_mistake(text: str, message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

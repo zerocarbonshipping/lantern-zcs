@@ -307,16 +307,12 @@ fleet:
     title: Fleet speed
     select_view: node
     layers:
-      - series:
-          - fleet.minimum_speed
-          - fleet.maximum_speed
-        split_by: attribute
-        line: dot
-      - series:
-          - fleet.lowest_speed
-          - fleet.highest_speed
-        split_by: attribute
-        line: dashdot
+      - series: [fleet.minimum_speed, fleet.maximum_speed]
+        draw: band
+        label: speed_limits
+      - series: [fleet.lowest_speed, fleet.highest_speed]
+        draw: band
+        label: speed_spread
       - series: fleet.reference_speed
         split_by: attribute
         line: dash
@@ -325,22 +321,22 @@ fleet:
           - fleet.actual_speed
         split_by: attribute
 
+  # the speed limits are the fleet's, which its vessels share
   speed_per_vessel:
     title: Vessel speed
-    select_view: node
+    select_view: fleet
     layers:
-      - series:
-          - vessel.minimum_speed
-          - vessel.maximum_speed
-        split_by: attribute
-        line: dot
+      - series: [fleet.minimum_speed, fleet.maximum_speed]
+        draw: band
+        label: speed_limits
       - series: vessel.actual_speed
-        split_by: attribute
+        split_by: node
 
   investment_metric:
     title: Freight rates
     unit: "{currency}/1000 cargo-miles"
-    select_view: node
+    select_view: fleet
+    panels: node
     layers:
       - series: vessel.investment_freight_rate
         total: true
@@ -426,14 +422,22 @@ port:
 regulation:
   # the file gives the measure no unit: an INTENSITY regulation's is g/MJ, an ABSOLUTE one's t/year; a pool's compliance
   # is written for these two, its threshold for a FLEXIBLE scheme. The adjusted threshold is left out: a TRANSPORT pool
-  # writes it without a compliance, in g/cargo-mile
+  # writes it without a compliance, in g/cargo-mile. The compliance up to the threshold is compliant, above it not
   compliance:
     title: Compliance
     unit: gCO2e/MJ or tCO2e/year
     select_view: node
     layers:
       - series: regulation.shared_compliance
+        draw: area
         total: true
+        label: compliant
+        cap: regulation.shared_threshold
+      - series: [regulation.shared_threshold, regulation.shared_compliance]
+        draw: band
+        total: true
+        label: non_compliant
+        floor: regulation.shared_threshold
       - series: regulation.shared_threshold
         total: true
         line: dash

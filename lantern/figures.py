@@ -2,8 +2,9 @@
 Draw the prepared lines of one or more runs as a Plotly figure, one panel per value of the plot's panels.
 
 Several runs share the panels in a colour each where colour tells nothing else, that is where no panel's layer has more
-than one label; stacks and the other plots get a column of panels per run. A line with a summary gets its band, low to
-high, and its median dashed, except in a stack, where percentiles do not add up.
+than one label and none is a stack or a band; the other plots get a column of panels per run. A line with a summary gets
+its band, low to high, and its median dashed, except in a stack, where percentiles do not add up. A band layer draws its
+edges' band only, filled in its label's colour.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ _PREFIXES = {3: "k", 6: "M", 9: "G", 12: "T", 15: "P", 18: "E"}
 _PANEL_HEIGHT = 280  # px per row of panels
 _LINE_WIDTH = 2.0
 _BAND_ALPHA = 0.2
+# as Plotly fills an area
+_FILL_ALPHA = 0.5
 
 
 def build(
@@ -65,7 +68,9 @@ def build(
     if panel in panels:
         series, panels = series.filter(pl.col("panel") == panel), [panel]
 
-    divisor, unit = _scale_unit(series.select(pl.col("value").abs().max()).item() or 0.0, unit)
+    # a band has edges, no value
+    magnitude = series.select(pl.max_horizontal(pl.coalesce("value", edge).abs().max() for edge in ("low", "high"))).item()
+    divisor, unit = _scale_unit(magnitude or 0.0, unit)
     series = series.with_columns(pl.col("value", *data.SUMMARY) / divisor)
 
     columns = list(runs) if tiled else [None]
@@ -93,6 +98,13 @@ def build(
 
         elif overlay:
             name = f"{name} · {runs[run]}"
+
+        if layer.draw == "band":
+            for edge in _band_traces(line, name, group, color, group not in shown):
+                figure.add_trace(edge, row=row, col=col)
+
+            shown.add(group)
+            continue
 
         trace = go.Scatter(
             x=x,
@@ -158,6 +170,25 @@ def _summary_traces(line: pl.DataFrame, name: str, group: str, color: str) -> li
     ]
 
 
+def _band_traces(line: pl.DataFrame, name: str, group: str, color: str, legend: bool) -> list[go.Scatter]:
+    """Return a band layer's line: its low edge, then its high edge filled down to it; the hover gives low to high."""
+    x, low = line.get_column("date").to_list(), line.get_column("low").to_list()
+    edge = {"x": x, "mode": "lines", "name": name, "line": {"width": 0, "color": color}, "legendgroup": group}
+
+    return [
+        go.Scatter(y=low, showlegend=False, hoverinfo="skip", **edge),
+        go.Scatter(
+            y=line.get_column("high").to_list(),
+            customdata=low,
+            fill="tonexty",
+            fillcolor=_rgba(color, _FILL_ALPHA),
+            showlegend=legend,
+            hovertemplate="%{customdata:,.3~r} to %{y:,.3~r}",
+            **edge,
+        ),
+    ]
+
+
 def _rgba(color: str, alpha: float = _BAND_ALPHA) -> str:
     """Convert a hex colour, #rgb or #rrggbb, to rgba with the alpha."""
     digits = color[1:] if len(color) == 7 else "".join(c * 2 for c in color[1:])
@@ -197,8 +228,8 @@ def _run_color(run: str, style: Style) -> str | None:
 
 
 def _overlays(plot: Plot, series: pl.DataFrame) -> bool:
-    """Whether runs can share panels, a colour each: no stack, and no panel's layer has more than one label."""
-    return not any(layer.draw == "stack" for layer in plot.layers) and _most_labels(series, "panel", "layer") <= 1
+    """Whether runs can share panels, a colour each: no stack or band, and no panel's layer has more than one label."""
+    return not any(layer.draw in {"stack", "band"} for layer in plot.layers) and _most_labels(series, "panel", "layer") <= 1
 
 
 def _most_labels(series: pl.DataFrame, *keys: str) -> int:

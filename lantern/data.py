@@ -4,21 +4,22 @@ Open Navigate results files lazily and resolve plot specs into tidy lines.
 A file holds a single run, or, compiled, several runs. It is never read whole: one scan of a run reads the rows of the
 plotted series only, with text as categories, and each plot reduces them to a line per label. A Horizon study's file
 holds, per scenario, the representative run and its summary over the samples as runs of their own, which its metadata
-names under summaries; those give the scenario's lines their median and band.
+names under summaries; those give the scenario's lines their median and band. A band layer's lines are a band of their
+own, their edges as low and high.
 """
 
 from __future__ import annotations
 
 import io
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from lantern.config import Layer, Plot
@@ -29,6 +30,9 @@ LINE = ("run", "view", "panel", "layer", "label")
 _POINT = (*LINE, "date")
 _TEXT = ("view", "panel", "label")
 SUMMARY = ("median", "low", "high")
+# a vessel's fleet, a column of its rows where a plot is split by it, from the vessels each fleet has
+FLEET = "fleet"
+_MEMBERS = ("fleet", "existing_vessels")
 LINES = {
     "run": pl.String,
     "view": pl.String,
@@ -251,10 +255,16 @@ class Runs:
 
 
 def read_runs(file: ResultsFile, runs: Sequence[str], plots: tuple[Plot, ...]) -> Runs:
-    """Read the rows of the runs and their summary runs, of every series the plots name or divide by, in one scan."""
+    """
+    Read the rows of the runs and their summary runs, of every series the plots name, divide or bound by, in one scan.
+
+    The vessels of each fleet are read too where a plot is split by fleet.
+    """
     summaries = {run: file.summaries.get(run, {}) for run in runs}
     names = [*runs, *(other for summary in summaries.values() for other in summary.values())]
-    series = sorted({s for plot in plots for layer in plot.layers for s in (*layer.series, layer.per) if s})
+    wanted = {s for plot in plots for layer in plot.layers for s in (*layer.series, layer.per, layer.cap, layer.floor) if s}
+    fleets = any(_by_fleet(plot, layer) for plot in plots for layer in plot.layers)
+    series = sorted(wanted | ({_MEMBERS} if fleets else set()))
     rows = file.scan_runs(names).filter(_wanted(series))
     # files hold 32- or 64-bit floats; as 64-bit the lines of several files concatenate
     rows = rows.with_columns(
@@ -271,31 +281,35 @@ def prepare(plot: Plot, runs: Runs) -> pl.DataFrame:
     Resolve every layer of a plot of the runs, in each of its views, into lines, the columns of LINES.
 
     A value is the sum of the series that share a label, missing where none has one, and the median, low and high are
-    the values of a run's summary runs, missing without one. All runs are resolved together, as a query takes about as
-    long for one run as for many.
+    the values of a run's summary runs, missing without one. A band's low and high are its edges instead, its value and
+    median missing; its summary runs are not drawn. All runs are resolved together, as a query takes about as long for
+    one run as for many.
     """
     lines = _prepare(plot, runs)
     summary_runs = [other for summary in runs.summaries.values() for other in summary.values()]
 
     if not summary_runs:
-        return lines.with_columns([pl.lit(None, pl.Float64).alias(column) for column in SUMMARY])
+        return lines
 
-    summarised = lines.filter(pl.col("run").is_in(summary_runs))
+    bands = [i for i, layer in enumerate(plot.layers) if layer.draw == "band"]
+    summarised = lines.filter(pl.col("run").is_in(summary_runs) & ~pl.col("layer").is_in(bands))
     lines = lines.filter(~pl.col("run").is_in(summary_runs))
 
     for column in SUMMARY:
         owners = {other: run for run, summary in runs.summaries.items() if (other := summary.get(column))}
         values = summarised.filter(pl.col("run").is_in(list(owners))).with_columns(pl.col("run").replace_strict(owners))
-        values = values.select(*_POINT, pl.col("value").alias(column))
+        values = values.select(*_POINT, summary=pl.col("value"))
         lines = lines.join(values, on=_POINT, how="left", maintain_order="left")
+        lines = lines.with_columns(pl.coalesce(column, "summary").alias(column)).drop("summary")
 
     return lines
 
 
 def _prepare(plot: Plot, runs: Runs) -> pl.DataFrame:
     layers = [_lines(index, layer, plot, runs) for index, layer in enumerate(plot.layers)]
+    lines = pl.concat(layers).with_columns(pl.col("run", *_TEXT).cast(pl.String), median=pl.lit(None, pl.Float64))
 
-    return pl.concat(layers).with_columns(pl.col("run", *_TEXT).cast(pl.String)).sort(_POINT)
+    return lines.select(*LINES).sort(_POINT)
 
 
 def unit(plot: Plot, units: dict[str, str]) -> str:
@@ -322,7 +336,14 @@ def _wanted(series: Iterable[tuple[str, str]]) -> pl.Expr:
 
 
 def _lines(index: int, layer: Layer, plot: Plot, runs: Runs) -> pl.DataFrame:
+    """Resolve a layer into lines: the columns of _POINT, value, low and high, which only a band has."""
+    if layer.draw == "band":
+        return _band(index, layer, plot, runs)
+
     rows = _select(runs, layer.series)
+
+    if _by_fleet(plot, layer):
+        rows = _with_fleet(rows, runs)
 
     if layer.per_gj:
         rows = rows.with_columns(heating_value=_heating_value(runs.file)).filter(pl.col("heating_value").is_not_null())
@@ -338,7 +359,14 @@ def _lines(index: int, layer: Layer, plot: Plot, runs: Runs) -> pl.DataFrame:
 
     values = rows.group_by(*_POINT).agg(pl.when(_VALUE.count() > 0).then(_VALUE.sum() * layer.scale))
 
-    return _accumulate(values, runs.file.steps) if layer.cumulative else values
+    if layer.cumulative:
+        values = _accumulate(values, runs.file.steps)
+
+    for bound, bounded in ((layer.cap, pl.min_horizontal), (layer.floor, pl.max_horizontal)):
+        if bound:
+            values = _bound(values, bound, bounded, index, layer, plot, runs)
+
+    return values.with_columns(low=pl.lit(None, pl.Float64), high=pl.lit(None, pl.Float64))
 
 
 def _accumulate(values: pl.DataFrame, steps: pl.DataFrame) -> pl.DataFrame:
@@ -352,6 +380,68 @@ def _accumulate(values: pl.DataFrame, steps: pl.DataFrame) -> pl.DataFrame:
         .sort("date")
         .select(*_POINT, value=(_VALUE.fill_null(0.0) * pl.col("step")).cum_sum().over(*LINE))
     )
+
+
+def _bound(
+    values: pl.DataFrame,
+    bound: tuple[str, str],
+    bounded: Callable[..., pl.Expr],
+    index: int,
+    layer: Layer,
+    plot: Plot,
+    runs: Runs,
+) -> pl.DataFrame:
+    """
+    Cap or floor each value at the bound series of its run, view and panel at its date.
+
+    The bound is prepared as the layer's own series would be, scaled, divided and accumulated alike, and summed over the
+    view and panel. A value without a bound at its date is missing, and a line without any is left out.
+    """
+    other = replace(layer, series=(bound,), draw="line", split_by=None, label="", cap=None, floor=None)
+    limit = _lines(index, other, plot, runs).select("run", "view", "panel", "date", limit="value")
+    within = _VALUE.is_not_null() & pl.col("limit").is_not_null()
+    values = values.join(limit, on=["run", "view", "panel", "date"], how="left", maintain_order="left")
+    values = values.with_columns(value=pl.when(within).then(bounded(_VALUE, "limit"))).drop("limit")
+
+    return values.filter(_VALUE.is_not_null().any().over(*LINE))
+
+
+def _band(index: int, layer: Layer, plot: Plot, runs: Runs) -> pl.DataFrame:
+    """
+    Return a band's lines, its edges as low and high and its value missing.
+
+    Each edge is resolved as a line of its own series, under the band's label, else its first series. A date where either
+    edge is missing has neither, and a band without width at any date is left out.
+    """
+    label = layer.label or (layer.series[0][1] if layer.split_by is None else "")
+    low, high = (
+        _lines(index, replace(layer, series=(series,), draw="line", label=label), plot, runs).select(*_POINT, **{edge: "value"})
+        for series, edge in zip(layer.series, ("low", "high"), strict=True)
+    )
+    edges = low.join(high, on=list(_POINT), how="full", coalesce=True)
+    both = pl.col("low").is_not_null() & pl.col("high").is_not_null()
+    edges = edges.with_columns(value=pl.lit(None, pl.Float64), low=pl.when(both).then("low"), high=pl.when(both).then("high"))
+
+    width = (pl.col("high") - pl.col("low")).abs().max().over(*LINE)
+
+    return edges.filter(width > 0).select(*_POINT, "value", "low", "high")
+
+
+def _by_fleet(plot: Plot, layer: Layer) -> bool:
+    """Whether a layer's lines, panels or views are split by fleet."""
+    return FLEET in (plot.panels, plot.select_view, layer.split_by)
+
+
+def _with_fleet(rows: pl.DataFrame, runs: Runs) -> pl.DataFrame:
+    """
+    Add the fleet of each row: a vessel's, as fleet.existing_vessels of its run has it, a fleet's own node, else none.
+
+    A vessel the run never had in service has no existing_vessels, so no fleet.
+    """
+    members = runs.rows.get(_MEMBERS, runs.empty).select("run", node="key1", fleet="node").unique()
+    rows = rows.join(members, on=["run", "node"], how="left")
+
+    return rows.with_columns(fleet=pl.when(pl.col("kind") == "fleet").then(pl.col("node")).otherwise(pl.col(FLEET)))
 
 
 def _per(rows: pl.DataFrame, per: tuple[str, str], layer: Layer, plot: Plot, runs: Runs) -> pl.DataFrame:
