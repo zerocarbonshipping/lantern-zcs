@@ -6,6 +6,9 @@ attribute of the model, so every plot of plots.yaml has data in it. The weekly n
 Navigate's dev branch, in the navigate-zcs repository:
 
     navigate tests/end_to_end/simulations/attribute_coverage/attribute_coverage.nav -d assumptions --output-dir DIR
+
+The deck writes no regulation.surplus_revenue: its one regulation with surplus units has no flexibility price. The
+rows of reg_transport are added by hand, its surplus_units at 100 USD each, until the deck writes them.
 """
 
 from __future__ import annotations

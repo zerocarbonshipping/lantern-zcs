@@ -141,99 +141,100 @@ regulations:
   shared_compliance:         {name: Compliance, color: green_4}
   shared_threshold:          {name: Threshold, color: black_6}
   shared_units:              {name: Compliance, color: green_4}
+  surplus_unit_value:        {name: Surplus unit value, color: green_4}
   surplus_units:             {name: Surplus, color: green_4}
   vessel_compliance:         {name: Compliance, color: green_4}
   vessel_threshold:          {name: Threshold, color: black_6}
 
 vessels:
-  bulk_carrier_200k_dwt_ice_ammonia:  Bulk Carrier 200K DWT, ammonia ICE
-  bulk_carrier_200k_dwt_ice_methane:  Bulk Carrier 200K DWT, methane ICE
-  bulk_carrier_200k_dwt_ice_methanol: Bulk Carrier 200K DWT, methanol ICE
-  bulk_carrier_200k_dwt_ice_oil:      Bulk Carrier 200K DWT, oil ICE
-  bulk_carrier_26k_dwt_ice_ammonia:   Bulk Carrier 26K DWT, ammonia ICE
-  bulk_carrier_26k_dwt_ice_methane:   Bulk Carrier 26K DWT, methane ICE
-  bulk_carrier_26k_dwt_ice_methanol:  Bulk Carrier 26K DWT, methanol ICE
-  bulk_carrier_26k_dwt_ice_oil:       Bulk Carrier 26K DWT, oil ICE
-  bulk_carrier_52k_dwt_ice_ammonia:   Bulk Carrier 52K DWT, ammonia ICE
-  bulk_carrier_52k_dwt_ice_methane:   Bulk Carrier 52K DWT, methane ICE
-  bulk_carrier_52k_dwt_ice_methanol:  Bulk Carrier 52K DWT, methanol ICE
-  bulk_carrier_52k_dwt_ice_oil:       Bulk Carrier 52K DWT, oil ICE
-  bulk_carrier_80k_dwt_ice_ammonia:   Bulk Carrier 80K DWT, ammonia ICE
-  bulk_carrier_80k_dwt_ice_methane:   Bulk Carrier 80K DWT, methane ICE
-  bulk_carrier_80k_dwt_ice_methanol:  Bulk Carrier 80K DWT, methanol ICE
-  bulk_carrier_80k_dwt_ice_oil:       Bulk Carrier 80K DWT, oil ICE
-  container_15000_teu_ice_ammonia:    Container 15000 TEU, ammonia ICE
-  container_15000_teu_ice_methane:    Container 15000 TEU, methane ICE
-  container_15000_teu_ice_methanol:   Container 15000 TEU, methanol ICE
-  container_15000_teu_ice_oil:        Container 15000 TEU, oil ICE
-  container_1500_teu_ice_ammonia:     Container 1500 TEU, ammonia ICE
-  container_1500_teu_ice_methane:     Container 1500 TEU, methane ICE
-  container_1500_teu_ice_methanol:    Container 1500 TEU, methanol ICE
-  container_1500_teu_ice_oil:         Container 1500 TEU, oil ICE
-  container_4500_teu_ice_ammonia:     Container 4500 TEU, ammonia ICE
-  container_4500_teu_ice_methane:     Container 4500 TEU, methane ICE
-  container_4500_teu_ice_methanol:    Container 4500 TEU, methanol ICE
-  container_4500_teu_ice_oil:         Container 4500 TEU, oil ICE
-  container_8000_teu_ice_ammonia:     Container 8000 TEU, ammonia ICE
-  container_8000_teu_ice_methane:     Container 8000 TEU, methane ICE
-  container_8000_teu_ice_methanol:    Container 8000 TEU, methanol ICE
-  container_8000_teu_ice_oil:         Container 8000 TEU, oil ICE
-  cruise_100k_gt_ice_methane:         Cruise 100K GT, methane ICE
-  cruise_100k_gt_ice_methanol:        Cruise 100K GT, methanol ICE
-  cruise_100k_gt_ice_oil:             Cruise 100K GT, oil ICE
-  cruise_175k_gt_ice_methane:         Cruise 175K GT, methane ICE
-  cruise_175k_gt_ice_methanol:        Cruise 175K GT, methanol ICE
-  cruise_175k_gt_ice_oil:             Cruise 175K GT, oil ICE
-  cruise_25k_gt_ice_methane:          Cruise 25K GT, methane ICE
-  cruise_25k_gt_ice_methanol:         Cruise 25K GT, methanol ICE
-  cruise_25k_gt_ice_oil:              Cruise 25K GT, oil ICE
-  ferry_ice_methane:                  Ferry, methane ICE
-  ferry_ice_methanol:                 Ferry, methanol ICE
-  ferry_ice_oil:                      Ferry, oil ICE
-  gas_carrier_100k_cbm_ice_ammonia:   Gas Carrier 100K CBM, ammonia ICE
-  gas_carrier_100k_cbm_ice_methane:   Gas Carrier 100K CBM, methane ICE
-  gas_carrier_100k_cbm_ice_methanol:  Gas Carrier 100K CBM, methanol ICE
-  gas_carrier_100k_cbm_ice_oil:       Gas Carrier 100K CBM, oil ICE
-  general_cargo_ice_ammonia:          General Cargo 10K DWT, ammonia ICE
-  general_cargo_ice_methane:          General Cargo 10K DWT, methane ICE
-  general_cargo_ice_methanol:         General Cargo 10K DWT, methanol ICE
-  general_cargo_ice_oil:              General Cargo 10K DWT, oil ICE
-  offshore_ice_ammonia:               Offshore, ammonia ICE
-  offshore_ice_methane:               Offshore, methane ICE
-  offshore_ice_methanol:              Offshore, methanol ICE
-  offshore_ice_oil:                   Offshore, oil ICE
-  other_ice_ammonia:                  Other, ammonia ICE
-  other_ice_methane:                  Other, methane ICE
-  other_ice_methanol:                 Other, methanol ICE
-  other_ice_oil:                      Other, oil ICE
-  roro_4000_ceu_ice_ammonia:          Roll-on/Roll-off 4000 CEU, ammonia ICE
-  roro_4000_ceu_ice_methane:          Roll-on/Roll-off 4000 CEU, methane ICE
-  roro_4000_ceu_ice_methanol:         Roll-on/Roll-off 4000 CEU, methanol ICE
-  roro_4000_ceu_ice_oil:              Roll-on/Roll-off 4000 CEU, oil ICE
-  roro_7000_ceu_ice_ammonia:          Roll-on/Roll-off 7000 CEU, ammonia ICE
-  roro_7000_ceu_ice_methane:          Roll-on/Roll-off 7000 CEU, methane ICE
-  roro_7000_ceu_ice_methanol:         Roll-on/Roll-off 7000 CEU, methanol ICE
-  roro_7000_ceu_ice_oil:              Roll-on/Roll-off 7000 CEU, oil ICE
-  tanker_127k_dwt_ice_ammonia:        Tanker 127K DWT, ammonia ICE
-  tanker_127k_dwt_ice_methane:        Tanker 127K DWT, methane ICE
-  tanker_127k_dwt_ice_methanol:       Tanker 127K DWT, methanol ICE
-  tanker_127k_dwt_ice_oil:            Tanker 127K DWT, oil ICE
-  tanker_300k_dwt_ice_ammonia:        Tanker 300K DWT, ammonia ICE
-  tanker_300k_dwt_ice_methane:        Tanker 300K DWT, methane ICE
-  tanker_300k_dwt_ice_methanol:       Tanker 300K DWT, methanol ICE
-  tanker_300k_dwt_ice_oil:            Tanker 300K DWT, oil ICE
-  tanker_47k_dwt_ice_ammonia:         Tanker 47K DWT, ammonia ICE
-  tanker_47k_dwt_ice_methane:         Tanker 47K DWT, methane ICE
-  tanker_47k_dwt_ice_methanol:        Tanker 47K DWT, methanol ICE
-  tanker_47k_dwt_ice_oil:             Tanker 47K DWT, oil ICE
-  tanker_7500_dwt_ice_ammonia:        Tanker 7.5K DWT, ammonia ICE
-  tanker_7500_dwt_ice_methane:        Tanker 7.5K DWT, methane ICE
-  tanker_7500_dwt_ice_methanol:       Tanker 7.5K DWT, methanol ICE
-  tanker_7500_dwt_ice_oil:            Tanker 7.5K DWT, oil ICE
-  tug_ice_ammonia:                    Tug, ammonia ICE
-  tug_ice_methane:                    Tug, methane ICE
-  tug_ice_methanol:                   Tug, methanol ICE
-  tug_ice_oil:                        Tug, oil ICE
+  bulk_carrier_200k_dwt_ice_oil:      {name: "Bulk Carrier 200K DWT, oil ICE", color: black_5}
+  bulk_carrier_200k_dwt_ice_methane:  {name: "Bulk Carrier 200K DWT, methane ICE", color: peach_5}
+  bulk_carrier_200k_dwt_ice_methanol: {name: "Bulk Carrier 200K DWT, methanol ICE", color: green_5}
+  bulk_carrier_200k_dwt_ice_ammonia:  {name: "Bulk Carrier 200K DWT, ammonia ICE", color: blue_5}
+  bulk_carrier_26k_dwt_ice_oil:       {name: "Bulk Carrier 26K DWT, oil ICE", color: black_5}
+  bulk_carrier_26k_dwt_ice_methane:   {name: "Bulk Carrier 26K DWT, methane ICE", color: peach_5}
+  bulk_carrier_26k_dwt_ice_methanol:  {name: "Bulk Carrier 26K DWT, methanol ICE", color: green_5}
+  bulk_carrier_26k_dwt_ice_ammonia:   {name: "Bulk Carrier 26K DWT, ammonia ICE", color: blue_5}
+  bulk_carrier_52k_dwt_ice_oil:       {name: "Bulk Carrier 52K DWT, oil ICE", color: black_5}
+  bulk_carrier_52k_dwt_ice_methane:   {name: "Bulk Carrier 52K DWT, methane ICE", color: peach_5}
+  bulk_carrier_52k_dwt_ice_methanol:  {name: "Bulk Carrier 52K DWT, methanol ICE", color: green_5}
+  bulk_carrier_52k_dwt_ice_ammonia:   {name: "Bulk Carrier 52K DWT, ammonia ICE", color: blue_5}
+  bulk_carrier_80k_dwt_ice_oil:       {name: "Bulk Carrier 80K DWT, oil ICE", color: black_5}
+  bulk_carrier_80k_dwt_ice_methane:   {name: "Bulk Carrier 80K DWT, methane ICE", color: peach_5}
+  bulk_carrier_80k_dwt_ice_methanol:  {name: "Bulk Carrier 80K DWT, methanol ICE", color: green_5}
+  bulk_carrier_80k_dwt_ice_ammonia:   {name: "Bulk Carrier 80K DWT, ammonia ICE", color: blue_5}
+  container_15000_teu_ice_oil:        {name: "Container 15000 TEU, oil ICE", color: black_5}
+  container_15000_teu_ice_methane:    {name: "Container 15000 TEU, methane ICE", color: peach_5}
+  container_15000_teu_ice_methanol:   {name: "Container 15000 TEU, methanol ICE", color: green_5}
+  container_15000_teu_ice_ammonia:    {name: "Container 15000 TEU, ammonia ICE", color: blue_5}
+  container_1500_teu_ice_oil:         {name: "Container 1500 TEU, oil ICE", color: black_5}
+  container_1500_teu_ice_methane:     {name: "Container 1500 TEU, methane ICE", color: peach_5}
+  container_1500_teu_ice_methanol:    {name: "Container 1500 TEU, methanol ICE", color: green_5}
+  container_1500_teu_ice_ammonia:     {name: "Container 1500 TEU, ammonia ICE", color: blue_5}
+  container_4500_teu_ice_oil:         {name: "Container 4500 TEU, oil ICE", color: black_5}
+  container_4500_teu_ice_methane:     {name: "Container 4500 TEU, methane ICE", color: peach_5}
+  container_4500_teu_ice_methanol:    {name: "Container 4500 TEU, methanol ICE", color: green_5}
+  container_4500_teu_ice_ammonia:     {name: "Container 4500 TEU, ammonia ICE", color: blue_5}
+  container_8000_teu_ice_oil:         {name: "Container 8000 TEU, oil ICE", color: black_5}
+  container_8000_teu_ice_methane:     {name: "Container 8000 TEU, methane ICE", color: peach_5}
+  container_8000_teu_ice_methanol:    {name: "Container 8000 TEU, methanol ICE", color: green_5}
+  container_8000_teu_ice_ammonia:     {name: "Container 8000 TEU, ammonia ICE", color: blue_5}
+  cruise_100k_gt_ice_oil:             {name: "Cruise 100K GT, oil ICE", color: black_5}
+  cruise_100k_gt_ice_methane:         {name: "Cruise 100K GT, methane ICE", color: peach_5}
+  cruise_100k_gt_ice_methanol:        {name: "Cruise 100K GT, methanol ICE", color: green_5}
+  cruise_175k_gt_ice_oil:             {name: "Cruise 175K GT, oil ICE", color: black_5}
+  cruise_175k_gt_ice_methane:         {name: "Cruise 175K GT, methane ICE", color: peach_5}
+  cruise_175k_gt_ice_methanol:        {name: "Cruise 175K GT, methanol ICE", color: green_5}
+  cruise_25k_gt_ice_oil:              {name: "Cruise 25K GT, oil ICE", color: black_5}
+  cruise_25k_gt_ice_methane:          {name: "Cruise 25K GT, methane ICE", color: peach_5}
+  cruise_25k_gt_ice_methanol:         {name: "Cruise 25K GT, methanol ICE", color: green_5}
+  ferry_ice_oil:                      {name: "Ferry, oil ICE", color: black_5}
+  ferry_ice_methane:                  {name: "Ferry, methane ICE", color: peach_5}
+  ferry_ice_methanol:                 {name: "Ferry, methanol ICE", color: green_5}
+  gas_carrier_100k_cbm_ice_oil:       {name: "Gas Carrier 100K CBM, oil ICE", color: black_5}
+  gas_carrier_100k_cbm_ice_methane:   {name: "Gas Carrier 100K CBM, methane ICE", color: peach_5}
+  gas_carrier_100k_cbm_ice_methanol:  {name: "Gas Carrier 100K CBM, methanol ICE", color: green_5}
+  gas_carrier_100k_cbm_ice_ammonia:   {name: "Gas Carrier 100K CBM, ammonia ICE", color: blue_5}
+  general_cargo_ice_oil:              {name: "General Cargo 10K DWT, oil ICE", color: black_5}
+  general_cargo_ice_methane:          {name: "General Cargo 10K DWT, methane ICE", color: peach_5}
+  general_cargo_ice_methanol:         {name: "General Cargo 10K DWT, methanol ICE", color: green_5}
+  general_cargo_ice_ammonia:          {name: "General Cargo 10K DWT, ammonia ICE", color: blue_5}
+  offshore_ice_oil:                   {name: "Offshore, oil ICE", color: black_5}
+  offshore_ice_methane:               {name: "Offshore, methane ICE", color: peach_5}
+  offshore_ice_methanol:              {name: "Offshore, methanol ICE", color: green_5}
+  offshore_ice_ammonia:               {name: "Offshore, ammonia ICE", color: blue_5}
+  other_ice_oil:                      {name: "Other, oil ICE", color: black_5}
+  other_ice_methane:                  {name: "Other, methane ICE", color: peach_5}
+  other_ice_methanol:                 {name: "Other, methanol ICE", color: green_5}
+  other_ice_ammonia:                  {name: "Other, ammonia ICE", color: blue_5}
+  roro_4000_ceu_ice_oil:              {name: "Roll-on/Roll-off 4000 CEU, oil ICE", color: black_5}
+  roro_4000_ceu_ice_methane:          {name: "Roll-on/Roll-off 4000 CEU, methane ICE", color: peach_5}
+  roro_4000_ceu_ice_methanol:         {name: "Roll-on/Roll-off 4000 CEU, methanol ICE", color: green_5}
+  roro_4000_ceu_ice_ammonia:          {name: "Roll-on/Roll-off 4000 CEU, ammonia ICE", color: blue_5}
+  roro_7000_ceu_ice_oil:              {name: "Roll-on/Roll-off 7000 CEU, oil ICE", color: black_5}
+  roro_7000_ceu_ice_methane:          {name: "Roll-on/Roll-off 7000 CEU, methane ICE", color: peach_5}
+  roro_7000_ceu_ice_methanol:         {name: "Roll-on/Roll-off 7000 CEU, methanol ICE", color: green_5}
+  roro_7000_ceu_ice_ammonia:          {name: "Roll-on/Roll-off 7000 CEU, ammonia ICE", color: blue_5}
+  tanker_127k_dwt_ice_oil:            {name: "Tanker 127K DWT, oil ICE", color: black_5}
+  tanker_127k_dwt_ice_methane:        {name: "Tanker 127K DWT, methane ICE", color: peach_5}
+  tanker_127k_dwt_ice_methanol:       {name: "Tanker 127K DWT, methanol ICE", color: green_5}
+  tanker_127k_dwt_ice_ammonia:        {name: "Tanker 127K DWT, ammonia ICE", color: blue_5}
+  tanker_300k_dwt_ice_oil:            {name: "Tanker 300K DWT, oil ICE", color: black_5}
+  tanker_300k_dwt_ice_methane:        {name: "Tanker 300K DWT, methane ICE", color: peach_5}
+  tanker_300k_dwt_ice_methanol:       {name: "Tanker 300K DWT, methanol ICE", color: green_5}
+  tanker_300k_dwt_ice_ammonia:        {name: "Tanker 300K DWT, ammonia ICE", color: blue_5}
+  tanker_47k_dwt_ice_oil:             {name: "Tanker 47K DWT, oil ICE", color: black_5}
+  tanker_47k_dwt_ice_methane:         {name: "Tanker 47K DWT, methane ICE", color: peach_5}
+  tanker_47k_dwt_ice_methanol:        {name: "Tanker 47K DWT, methanol ICE", color: green_5}
+  tanker_47k_dwt_ice_ammonia:         {name: "Tanker 47K DWT, ammonia ICE", color: blue_5}
+  tanker_7500_dwt_ice_oil:            {name: "Tanker 7.5K DWT, oil ICE", color: black_5}
+  tanker_7500_dwt_ice_methane:        {name: "Tanker 7.5K DWT, methane ICE", color: peach_5}
+  tanker_7500_dwt_ice_methanol:       {name: "Tanker 7.5K DWT, methanol ICE", color: green_5}
+  tanker_7500_dwt_ice_ammonia:        {name: "Tanker 7.5K DWT, ammonia ICE", color: blue_5}
+  tug_ice_oil:                        {name: "Tug, oil ICE", color: black_5}
+  tug_ice_methane:                    {name: "Tug, methane ICE", color: peach_5}
+  tug_ice_methanol:                   {name: "Tug, methanol ICE", color: green_5}
+  tug_ice_ammonia:                    {name: "Tug, ammonia ICE", color: blue_5}
 
 processes:
   ammonia_synthesis_blue:                   Blue ammonia synthesis
