@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 import polars as pl
 
-from lantern import data, figures, results
+from lantern import data, figures, prepare, results
 from lantern.config import Config, Plot, load_config
 
 if TYPE_CHECKING:
@@ -133,13 +133,13 @@ class Session:
         plot = self.config.plot(plot_id)
         lines, _ = self._view(plot, runs, view)
 
-        return figures.build(plot, lines, data.unit(plot, self._units()), self.config, self._names(runs), panel)
+        return figures.build(plot, lines, prepare.unit(plot, self._units()), self.config, self._names(runs), panel)
 
     def table(self, plot_id: str, runs: list[str], view: str | None, panel: str | None = None) -> tuple[str, str]:
         """Return the lines of a figure as CSV, with a file name: the plot's id, view and unit."""
         plot = self.config.plot(plot_id)
         lines, view = self._view(plot, runs, view)
-        unit = data.unit(plot, self._units()).replace("/", " per ")
+        unit = prepare.unit(plot, self._units()).replace("/", " per ")
         parts = (plot_id, self.config.labels.get(view, view) if view else "", f"({unit})" if unit else "")
         name = " ".join(filter(None, parts))
 
@@ -155,7 +155,7 @@ class Session:
         """Return the prepared lines of a plot of the runs, over all its views."""
         lines = [f.plots[plot.id] for f in self.files.values() if plot.id in f.plots and not set(f.runs).isdisjoint(runs)]
 
-        return pl.concat(lines).filter(pl.col("run").is_in(runs)) if lines else pl.DataFrame(schema=data.LINES)
+        return pl.concat(lines).filter(pl.col("run").is_in(runs)) if lines else pl.DataFrame(schema=prepare.LINES)
 
     def _view(self, plot: Plot, runs: list[str], view: str | None) -> tuple[pl.DataFrame, str | None]:
         """Return the lines of a plot of the runs in one view, the given one or else the first, and that view."""

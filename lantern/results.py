@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from lantern import data
+from lantern import data, prepare
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,10 +40,10 @@ def load(source: Path | bytes, name: str, plots: tuple[Plot, ...]) -> Results:
     lines: dict[str, list[pl.DataFrame]] = {plot.id: [] for plot in plots}
 
     for batch in itertools.batched(file.runs, _BATCH, strict=False):
-        runs = data.read_runs(file, batch, plots)
+        runs = prepare.read_runs(file, batch, plots)
 
         for plot in plots:
-            frame = data.prepare(plot, runs)
+            frame = prepare.prepare(plot, runs)
 
             if not frame.is_empty():
                 lines[plot.id].append(frame)

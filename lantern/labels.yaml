@@ -124,6 +124,8 @@ fleet:
   minimum_speed:              {name: Minimum, color: black_2}
   optimal_speed:              {name: Optimal, color: green_4}
   reference_speed:            {name: Reference, color: black_5}
+  speed_limits:               {name: Minimum to maximum, color: black_2}
+  speed_spread:               {name: Lowest to highest, color: black_4}
 
 producers_and_plants:
   development:         {name: Planned, color: green_4}
@@ -134,8 +136,10 @@ producers_and_plants:
 regulations:
   adjusted_shared_threshold: {name: Adjusted threshold, color: peach_7}
   adjusted_vessel_threshold: {name: Adjusted threshold, color: peach_7}
+  compliant:                 {name: Compliant, color: green_4}
   flexibility_cost:          {name: Flexible, color: green_4}
   non_compliance_units:      {name: Non-compliance, color: black_6}
+  non_compliant:             {name: Non-compliant, color: red_4}
   remedial_cost:             {name: Remedial, color: peach_4}
   shared_allowance:          {name: Threshold, color: black_6}
   shared_compliance:         {name: Compliance, color: green_4}
