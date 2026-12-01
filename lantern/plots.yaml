@@ -446,11 +446,14 @@ regulation:
       - regulation.non_compliance_units
       - regulation.surplus_units
 
-  # the surplus units sold, at the price of a flexibility unit
+  # what a surplus unit sells for: the price of a flexibility unit, at the dates there are surplus units
   surplus_value:
     title: Surplus unit value
+    unit: "{currency}/tCO2e"
     select_view: node
     total: true
+    label: surplus_unit_value
+    per: regulation.surplus_units
     series: regulation.surplus_revenue
 
   flexibility_cost:

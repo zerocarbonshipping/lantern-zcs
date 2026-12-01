@@ -141,7 +141,7 @@ regulations:
   shared_compliance:         {name: Compliance, color: green_4}
   shared_threshold:          {name: Threshold, color: black_6}
   shared_units:              {name: Compliance, color: green_4}
-  surplus_revenue:           {name: Surplus revenue, color: green_4}
+  surplus_unit_value:        {name: Surplus unit value, color: green_4}
   surplus_units:             {name: Surplus, color: green_4}
   vessel_compliance:         {name: Compliance, color: green_4}
   vessel_threshold:          {name: Threshold, color: black_6}
