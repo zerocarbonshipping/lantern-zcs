@@ -424,6 +424,20 @@ port:
         line: dash
 
 regulation:
+  # the file gives the measure no unit: an INTENSITY regulation's is g/MJ, an ABSOLUTE one's t/year; a pool's compliance
+  # is written for these two, its threshold for a FLEXIBLE scheme. The adjusted threshold is left out: a TRANSPORT pool
+  # writes it without a compliance, in g/cargo-mile
+  compliance:
+    title: Compliance
+    unit: gCO2e/MJ or tCO2e/year
+    select_view: node
+    layers:
+      - series: regulation.shared_compliance
+        total: true
+      - series: regulation.shared_threshold
+        total: true
+        line: dash
+
   unit_trading:
     title: Compliance units
     select_view: node
@@ -431,6 +445,13 @@ regulation:
     series:
       - regulation.non_compliance_units
       - regulation.surplus_units
+
+  # the surplus units sold, at the price of a flexibility unit
+  surplus_value:
+    title: Surplus unit value
+    select_view: node
+    total: true
+    series: regulation.surplus_revenue
 
   flexibility_cost:
     title: Compliance costs
