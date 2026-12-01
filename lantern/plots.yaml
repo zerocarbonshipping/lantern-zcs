@@ -293,6 +293,15 @@ fleet:
       - fleet.technology_energy_intensity_saving
       - fleet.energy_intensity_saving
 
+  # the share of the fleet's vessels carrying each technology; one never installed has no panel
+  technology_uptake:
+    title: Technology uptake
+    unit: "%"
+    select_view: node
+    panels: key1
+    scale: 100
+    series: fleet.fleet_technology_uptake
+
   # a fleet without speed management has only its reference speed
   speed:
     title: Fleet speed
