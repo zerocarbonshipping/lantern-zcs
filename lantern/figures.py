@@ -18,7 +18,7 @@ import plotly.graph_objects as go
 import polars as pl
 from plotly.subplots import make_subplots
 
-from lantern import data
+from lantern import prepare
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,7 +71,7 @@ def build(
     # a band has edges, no value
     magnitude = series.select(pl.max_horizontal(pl.coalesce("value", edge).abs().max() for edge in ("low", "high"))).item()
     divisor, unit = _scale_unit(magnitude or 0.0, unit)
-    series = series.with_columns(pl.col("value", *data.SUMMARY) / divisor)
+    series = series.with_columns(pl.col("value", *prepare.SUMMARY) / divisor)
 
     columns = list(runs) if tiled else [None]
     cells = [(p, run) for p in panels for run in columns]
@@ -216,7 +216,7 @@ def table(series: pl.DataFrame, config: Config, runs: dict[str, str], panel: str
     if series.is_empty():
         return ",".join((*names, "date", "value")) + "\n"
 
-    summary = [c for c in data.SUMMARY if series.get_column(c).is_not_null().any()]
+    summary = [c for c in prepare.SUMMARY if series.get_column(c).is_not_null().any()]
     named = [pl.col(k).replace_strict(v, default=pl.col(k)).cast(pl.String) for k, v in names.items()]
 
     return series.sort("layer").with_columns(named).select(*names, "date", "value", *summary).write_csv()
