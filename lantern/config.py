@@ -52,6 +52,8 @@ class Layer:
     cumulative: bool = False
     per_gj: bool = False
     per: tuple[str, str] | None = None
+    cap: tuple[str, str] | None = None
+    floor: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -358,6 +360,13 @@ def _layer(plot_id: str, raw: dict[str, Any]) -> Layer:
             raise ConfigError(f"a layer of plot '{plot_id}' has both cumulative and per")
 
         values["per"] = _series(plot_id, values["per"])
+
+    for bound in ("cap", "floor"):
+        if bound in values:
+            values[bound] = _series(plot_id, values[bound])
+
+    if values.get("draw") == "band" and (len(set(values["series"])) != 2 or values.get("split_by") == "attribute"):
+        raise ConfigError(f"a band layer of plot '{plot_id}' needs two series, its edges, and no split_by attribute")
 
     if total:
         values["split_by"] = None
