@@ -1,98 +1,107 @@
-# SPDX-FileCopyrightText: 2026 Fonden Mærsk Mc-Kinney Møller Center for Zero Carbon Shipping
-# SPDX-License-Identifier: Apache-2.0
+"""plots.yaml: the packaged one reads, and a mistake in one stops with a message that says where, not a traceback."""
 
-"""Unit tests for TOML loading and module-global binding in config.py."""
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
 
 import pytest
 
 from lantern import config
+from lantern.config import ConfigError, load_config
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+PLOT = "main:\n  emission:\n    title: WTW emissions\n    series: global.total_equivalent_wtw\n"
 
 
-@pytest.mark.unit
-class TestDefaults:
-    def test_builtin_defaults_bind_without_a_file(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        config.configure(None)
-        assert config.DATA_START_ROW == 5
-        assert config.HEADER_ROW == 2
-        assert config.SCENARIOS == ["ambitious", "pledged", "confirmed", "removed"]
-        assert config.QUANTILES_Q_LOW == 5.0
-        assert config.QUANTILES_Q_HIGH == 95.0
+def test_packaged_plots() -> None:
+    """The packaged plots.yaml reads, with plot ids made of section and key."""
+    plots = load_config().plots
 
-    def test_missing_explicit_config_raises(self, tmp_path):
-        with pytest.raises(FileNotFoundError):
-            config.configure(tmp_path / "nope.toml")
+    assert plots[0].id == "main_emission_absolute"
+    assert len({plot.id for plot in plots}) == len(plots)
 
 
-@pytest.mark.unit
-class TestTomlBinding:
-    def test_toml_values_override_defaults(self, tmp_path):
-        toml = tmp_path / "lantern.toml"
-        toml.write_text(
-            "\n".join(
-                [
-                    "[csv_layout]",
-                    "data_start_row = 7",
-                    "[scenarios]",
-                    'names = ["x", "y"]',
-                    "[scenarios.colors]",
-                    'x = "#111111"',
-                    "[quantiles]",
-                    "q_low = 10.0",
-                    "q_high = 90.0",
-                    "[output]",
-                    'dir = "custom_out"',
-                ]
-            )
-        )
-        config.configure(toml)
-        assert config.DATA_START_ROW == 7
-        assert config.SCENARIOS == ["x", "y"]
-        assert config.COLOR_MAP["x"] == "#111111"
-        assert config.QUANTILES_Q_LOW == 10.0
-        assert str(config.OUTPUT_DIR) == "custom_out"
+def test_plot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The smallest plot reads: a title and a series."""
+    path = tmp_path / "plots.yaml"
+    path.write_text(PLOT)
+    monkeypatch.setattr(config, "PLOTS_FILES", (path,))
 
-    def test_scenario_groups_map_sub_to_main(self, tmp_path):
-        toml = tmp_path / "lantern.toml"
-        toml.write_text(
-            "\n".join(
-                [
-                    "[scenarios.groups]",
-                    'main_a = ["sub_1", "sub_2"]',
-                    'main_b = ["sub_3"]',
-                ]
-            )
-        )
-        config.configure(toml)
-        assert config._SUB_TO_MAIN["sub_1"] == "main_a"
-        assert config._SUB_TO_MAIN["sub_3"] == "main_b"
-        assert set(config._ALL_SUB_SCENARIOS) >= {"sub_1", "sub_2", "sub_3"}
+    (plot,) = load_config().plots
 
-    def test_env_var_config_is_used(self, tmp_path, monkeypatch):
-        toml = tmp_path / "env_config.toml"
-        toml.write_text('[output]\ndir = "from_env"\n')
-        monkeypatch.setenv("LANTERN_CONFIG", str(toml))
-        monkeypatch.chdir(tmp_path)
-        config.configure(None)
-        assert str(config.OUTPUT_DIR) == "from_env"
+    assert (plot.id, plot.section, plot.layers[0].series) == ("main_emission", "Main", (("global", "total_equivalent_wtw"),))
 
 
-@pytest.mark.unit
-class TestModeOverrides:
-    def test_mode_section_applies_only_for_that_mode(self, tmp_path):
-        toml = tmp_path / "lantern.toml"
-        toml.write_text(
-            "\n".join(
-                [
-                    "[output]",
-                    'dir = "base_out"',
-                    "[mode.traces.output]",
-                    'dir = "traces_out"',
-                ]
-            )
-        )
-        config.configure(toml, mode="traces")
-        assert str(config.OUTPUT_DIR) == "traces_out"
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("- main\n- fleet\n", "must map keys to entries"),
+        ("main: [emission]\n", "section 'main' must map plot keys to plots"),
+        ("main:\n  emission: WTW emissions\n", "plot 'main_emission' must map keys to values"),
+        ("main:\n  emission:\n    series: global.total_equivalent_wtw\n", "plot 'main_emission' has no title"),
+        ("main:\n  emission:\n    title: WTW emissions\n", "plot 'main_emission' has no series"),
+        (PLOT + "    layers: [global.consumed_energy]\n", "layers must list layers, each mapping keys to values"),
+        (PLOT + "    colour: red\n", "plot 'main_emission' has unknown keys: colour"),
+        (PLOT + "    y_axis: log\n", "y_axis must be zero or fit, not 'log'"),
+        (PLOT.replace("global.total_equivalent_wtw", "total_equivalent_wtw"), "is not 'kind.attribute'"),
+        (PLOT + "    label: no\n", "line 5: 'no' reads as bool; quote it"),
+        (PLOT + "customize_runs:\n  base: {name: Base, color: not_a_colour}\n", "'not_a_colour' is neither a colour name"),
+        (PLOT + "theme:\n  swatches: {accent: teal}\n", "the swatches accent are not hex values"),
+        (PLOT + "    cumulative: true\n    per: global.transport_work\n", "has both cumulative and per"),
+        (PLOT + "    draw: band\n", "a band layer of plot 'main_emission' needs two series"),
+        (
+            PLOT.replace("global.total_equivalent_wtw", "[fleet.lowest_speed, fleet.highest_speed]")
+            + "    draw: band\n    split_by: attribute\n",
+            "and no split_by attribute",
+        ),
+        (PLOT + "    cap: threshold\n", "series 'threshold' is not 'kind.attribute'"),
+    ],
+    ids=[
+        "not a mapping",
+        "section not a mapping",
+        "plot not a mapping",
+        "no title",
+        "no series",
+        "layer not a mapping",
+        "unknown key",
+        "y_axis",
+        "series without kind",
+        "unquoted no",
+        "colour",
+        "swatch",
+        "cumulative per",
+        "band of one series",
+        "band split by attribute",
+        "cap without kind",
+    ],
+)
+def test_mistake(text: str, message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A mistake in plots.yaml stops with a message that names it."""
+    path = tmp_path / "plots.yaml"
+    path.write_text(text)
+    monkeypatch.setattr(config, "PLOTS_FILES", (path,))
 
-        config.configure(toml, mode="quantiles")
-        assert str(config.OUTPUT_DIR) == "base_out"
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config()
+
+
+def test_plots_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Lantern reads the working folder's plots.yaml, else the home folder's, else the packaged one, and says which."""
+    working, home = tmp_path / "working.yaml", tmp_path / "home.yaml"
+    monkeypatch.setattr(config, "PLOTS_FILES", (working, home))
+
+    assert load_config().plots[0].id == "main_emission_absolute"
+    assert "Plots from Lantern's own plots.yaml" in capsys.readouterr().out
+
+    home.write_text(PLOT.replace("emission:", "home:"))
+
+    assert [plot.id for plot in load_config().plots] == ["main_home"]
+    assert f"Plots from {home}" in capsys.readouterr().out
+
+    working.write_text(PLOT)
+
+    assert [plot.id for plot in load_config().plots] == ["main_emission"]
+    assert f"Plots from {working}" in capsys.readouterr().out

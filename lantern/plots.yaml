@@ -1,0 +1,469 @@
+# Lantern's plot catalogue. Lantern reads plots.yaml from the folder it is started
+# in, else from the home folder, else the one it ships with; `lantern --init`
+# writes a copy of that one into the current folder, to edit. The manual is
+# configs/README.md in Lantern's repository,
+# https://github.com/zerocarbonshipping/lantern-zcs; the names, colours and order
+# of the labels are in the package's labels.yaml, the colours and the font in its
+# theme.yaml. Quote text YAML would read otherwise: "no", "2030".
+
+# display names and colours of runs, by the run's name within its file: here the
+# reference scenarios in Navigate's simulations/scenarios
+customize_runs:
+  business_as_usual:          {name: Business as usual, color: black_5}
+  basecase_no_regulation:     {name: No regulation, color: yellow_5}
+  basecase_mid_regulation:    {name: Mid regulation, color: blue_5}
+  basecase_strong_regulation: {name: Strong regulation, color: green_5}
+
+# entries of labels.yaml to override or add, by label
+labels: {}
+#  OIL:      {name: Crude oil, color: black_8}
+#  my_fleet: My fleet
+
+# entries of theme.yaml to override: swatches by colour name, the palette and the font whole
+theme: {}
+#  swatches: {accent: "#447a7a"}
+#  palette: [accent, blue_7, yellow_5]
+#  font: {family: Arial, size: 14, weight: 300}
+
+main:
+  emission_absolute:
+    title: WTW emissions
+    total: true
+    series: global.total_equivalent_wtw
+
+  emission_intensity:
+    title: WTW emission intensity
+    total: true
+    series: global.intensity_total_equivalent_wtw
+
+  # one line per gas: Navigate keeps no emissions per fuel
+  emission_by_gas:
+    title: WTW emissions by gas
+    variants: [lines, stack]
+    draw: stack
+    series: global.equivalent_wtw
+
+  fuel_consumed:
+    title: Fuel consumed
+    variants: [lines, stack]
+    draw: stack
+    label: shore_power
+    series:
+      - global.consumed_energy
+      - global.shore_power_energy
+
+  fuel_type_consumed:
+    title: Fuel consumed by type
+    variants: [lines, stack]
+    draw: stack
+    label: shore_power
+    series:
+      - global.fuel_type_energy
+      - global.shore_power_energy
+
+  # in port, vessels demand electrical energy and heat only
+  energy_demand:
+    title: Energy demand
+    variants: [lines, stack]
+    draw: stack
+    series:
+      - global.energy_sea
+      - global.energy_port
+
+  energy_saving:
+    title: Energy saving
+    unit: "%"
+    layers:
+      - series: global.saving
+        scale: 100
+      - series:
+          - global.technology_energy_intensity_saving
+          - global.operational_energy_intensity_saving
+          - global.energy_intensity_saving
+        split_by: attribute
+        scale: 100
+        line: dash
+
+  installed_power:
+    title: Installed power
+    variants: [lines, stack]
+    draw: stack
+    series: global.installed_power
+
+  power_converted_from:
+    title: Cumulative power converted from
+    unit: MW
+    variants: [lines, stack]
+    draw: stack
+    cumulative: true
+    series: global.fuel_converted_power
+
+  power_converted_to:
+    title: Cumulative power converted to
+    unit: MW
+    variants: [lines, stack]
+    draw: stack
+    split_by: key2
+    cumulative: true
+    series: global.fuel_converted_power
+
+  # the feeds include the processes of the supply chain, not only the feedstocks: some forty, so one at a time
+  feedstock_consumption:
+    title: Feed consumption
+    select_view: key1
+    total: true
+    series: global.feed_mass
+
+  fuel_related_expenses:
+    title: Fuel expenses
+    variants: [lines, stack]
+    draw: stack
+    split_by: attribute
+    series:
+      - global.total_fuel_expenses
+      - global.levy_expenses
+      - global.regulation_expenses
+
+  fuel_related_expenses_cumulative:
+    title: Cumulative fuel expenses
+    unit: "{currency}"
+    variants: [lines, stack]
+    draw: stack
+    split_by: attribute
+    cumulative: true
+    series:
+      - global.total_fuel_expenses
+      - global.levy_expenses
+      - global.regulation_expenses
+
+  expenses:
+    title: Expenses
+    variants: [lines, stack]
+    draw: stack
+    split_by: attribute
+    series:
+      - global.vessel_expenses
+      - global.fuel_conversion_expenses
+      - global.technology_expenses
+      - global.total_fuel_expenses
+      - global.levy_expenses
+      - global.regulation_expenses
+
+  expenses_cumulative:
+    title: Cumulative expenses
+    unit: "{currency}"
+    variants: [lines, stack]
+    draw: stack
+    split_by: attribute
+    cumulative: true
+    series:
+      - global.vessel_expenses
+      - global.fuel_conversion_expenses
+      - global.technology_expenses
+      - global.total_fuel_expenses
+      - global.levy_expenses
+      - global.regulation_expenses
+
+  tied_capital:
+    title: Tied capital
+    split_by: attribute
+    series:
+      - global.vessel_tied_capital
+      - global.plant_tied_capital
+
+fuel:
+  type_supply_demand:
+    title: Supply and fleet capacity
+    panels: key1
+    layers:
+      - series: global.fuel_type_capacity
+        total: true
+        line: dash
+      - series: global.production_type_energy
+        total: true
+        line: dash
+
+  supply_demand:
+    title: Consumed and produced
+    panels: key1
+    layers:
+      - series: global.consumed_energy
+        draw: area
+        total: true
+      - series: global.production_energy
+        total: true
+
+engine:
+  fuel_consumed:
+    title: Fuel consumed
+    panels: key1
+    variants: [lines, stack]
+    draw: stack
+    split_by: key2
+    series: global.converter_energy
+
+  age:
+    title: Vessel age
+    panels: key1
+    series: global.weighted_average_age
+
+  pilot_fuel_share:
+    title: Pilot fuel share
+    unit: "%"
+    panels: key1
+    scale: 100
+    series: global.pilot_fuel_share
+
+# a fleet, vessel or plant at a time where a panel holds several lines; the emissions and trade keep a panel per fleet,
+# a line each, so runs share them
+fleet:
+  emission_absolute:
+    title: WTW emissions
+    panels: node
+    total: true
+    series: fleet.total_equivalent_wtw
+
+  emission_intensity:
+    title: WTW emission intensity
+    panels: node
+    total: true
+    series: fleet.intensity_total_equivalent_wtw
+
+  trade:
+    title: Trade
+    panels: node
+    total: true
+    series: fleet.trade
+
+  fuel_consumed:
+    title: Fuel consumed
+    select_view: node
+    variants: [lines, stack]
+    draw: stack
+    label: shore_power
+    series:
+      - fleet.consumed_energy
+      - fleet.shore_power_energy
+
+  evolution:
+    title: Vessels
+    select_view: node
+    variants: [lines, stack]
+    draw: stack
+    series: fleet.existing_vessels
+
+  changes:
+    title: Newbuilds and scrapping
+    unit: vessels/year
+    select_view: node
+    y_axis: fit
+    variants: [lines, stack]
+    layers:
+      - series: fleet.scrap
+        draw: stack
+        scale: -1
+      - series: fleet.newbuilds
+        draw: stack
+
+  conversions_cumulative:
+    title: Cumulative conversions
+    unit: vessels
+    select_view: node
+    y_axis: fit
+    variants: [lines, stack]
+    layers:
+      - series: fleet.fuel_conversions
+        draw: stack
+        scale: -1
+        cumulative: true
+      - series: fleet.fuel_conversions
+        draw: stack
+        split_by: key2
+        cumulative: true
+
+  energy_saving:
+    title: Energy saving
+    unit: "%"
+    select_view: node
+    y_axis: fit
+    split_by: attribute
+    scale: 100
+    series:
+      - fleet.operational_energy_intensity_saving
+      - fleet.technology_energy_intensity_saving
+      - fleet.energy_intensity_saving
+
+  # the share of the fleet's vessels carrying each technology; one never installed has no panel
+  technology_uptake:
+    title: Technology uptake
+    unit: "%"
+    select_view: node
+    panels: key1
+    scale: 100
+    series: fleet.fleet_technology_uptake
+
+  # a fleet without speed management has only its reference speed
+  speed:
+    title: Fleet speed
+    select_view: node
+    layers:
+      - series: [fleet.minimum_speed, fleet.maximum_speed]
+        draw: band
+        label: speed_limits
+      - series: [fleet.lowest_speed, fleet.highest_speed]
+        draw: band
+        label: speed_spread
+      - series: fleet.reference_speed
+        split_by: attribute
+        line: dash
+      - series:
+          - fleet.optimal_speed
+          - fleet.actual_speed
+        split_by: attribute
+
+  # the speed limits are the fleet's, which its vessels share
+  speed_per_vessel:
+    title: Vessel speed
+    select_view: fleet
+    layers:
+      - series: [fleet.minimum_speed, fleet.maximum_speed]
+        draw: band
+        label: speed_limits
+      - series: vessel.actual_speed
+        split_by: node
+
+  investment_metric:
+    title: Freight rates
+    unit: "{currency}/1000 cargo-miles"
+    select_view: fleet
+    panels: node
+    layers:
+      - series: vessel.investment_freight_rate
+        total: true
+        scale: 1000
+        line: dash
+      - series: vessel.instantaneous_freight_rate
+        total: true
+        scale: 1000
+
+producer:
+  development:
+    title: Plant development
+    panels: node
+    layers:
+      - series: producer.development
+        total: true
+      - series: producer.maximum_development
+        total: true
+        line: dash
+
+  development_cumulative:
+    title: Cumulative plant development
+    unit: plants
+    panels: node
+    layers:
+      - series: producer.development
+        total: true
+        cumulative: true
+      - series: producer.maximum_development
+        total: true
+        line: dash
+        cumulative: true
+
+  feed_consumption:
+    title: Feed consumption
+    panels: key1
+    select_view: node
+    layers:
+      - series: producer.feed_mass
+        total: true
+      - series: producer.feed_constraint
+        total: true
+        line: dash
+
+plant:
+  production_cost:
+    title: Production cost
+    unit: "{currency}/GJ"
+    select_view: node
+    y_axis: fit
+    layers:
+      - series: plant.investment_cost
+        total: true
+        line: dash
+        per_gj: true
+      - series: plant.instantaneous_cost
+        total: true
+        per_gj: true
+
+port:
+  bunker_price:
+    title: Bunker price
+    unit: "{currency}/GJ"
+    select_view: node
+    per_gj: true
+    series: port.bunker_price
+
+  # a liquid-market fuel has no supply or infrastructure limit, only its bunkered mass
+  bunker_supply:
+    title: Bunkered fuel and supply
+    panels: key1
+    select_view: node
+    layers:
+      - series: port.bunker_mass
+        draw: area
+        total: true
+      - series: port.bunker_supply_mass
+        total: true
+      - series: port.bunkering_limit_mass
+        total: true
+        line: dash
+
+regulation:
+  # the file gives the measure no unit: an INTENSITY regulation's is g/MJ, an ABSOLUTE one's t/year; a pool's compliance
+  # is written for these two, its threshold for a FLEXIBLE scheme. The adjusted threshold is left out: a TRANSPORT pool
+  # writes it without a compliance, in g/cargo-mile. The compliance up to the threshold is compliant, above it not
+  compliance:
+    title: Compliance
+    unit: gCO2e/MJ or tCO2e/year
+    select_view: node
+    layers:
+      - series: regulation.shared_compliance
+        draw: area
+        total: true
+        label: compliant
+        cap: regulation.shared_threshold
+      - series: [regulation.shared_threshold, regulation.shared_compliance]
+        draw: band
+        total: true
+        label: non_compliant
+        floor: regulation.shared_threshold
+      - series: regulation.shared_threshold
+        total: true
+        line: dash
+
+  unit_trading:
+    title: Compliance units
+    select_view: node
+    split_by: attribute
+    series:
+      - regulation.non_compliance_units
+      - regulation.surplus_units
+
+  # what a surplus unit sells for: the price of a flexibility unit, at the dates there are surplus units
+  surplus_value:
+    title: Surplus unit value
+    unit: "{currency}/tCO2e"
+    select_view: node
+    total: true
+    label: surplus_unit_value
+    per: regulation.surplus_units
+    series: regulation.surplus_revenue
+
+  flexibility_cost:
+    title: Compliance costs
+    select_view: node
+    split_by: attribute
+    series:
+      - regulation.remedial_cost
+      - regulation.flexibility_cost
