@@ -9,10 +9,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Changed
-- Files of one name, such as `section1/study/x.parquet` and
-  `section2/study/x.parquet`, are both loaded, named by the nearest folder
-  their paths differ in, `section1/x` and `section2/x`, where the later one
-  replaced the earlier; a file found twice is read once.
+- Files of one name both load, named by the nearest folder their paths differ
+  in, `section1/x` and `section2/x`; the later replaced the earlier.
 
 ## [2.0.0] - 2026-12-02
 

@@ -190,71 +190,44 @@ def _summaries(meta: dict[str, Any], name: str) -> dict[str, dict[str, str]]:
     }
 
 
-@dataclass
-class _Found:
-    """A results file found at a path, its name, and the folders above the name still unused, nearest last."""
-
-    path: Path
-    name: str
-    above: list[str]
-
-
 def results_files(paths: list[Path]) -> list[tuple[Path, str]]:
     """
     Results files with names: a file is named after itself, a file in a folder by its path in the folder.
 
-    Files of one name are told apart by the nearest folder above them in which their paths differ, put before the name:
-    section1/study/x.parquet and section2/study/x.parquet are named section1/x and section2/x. A file found twice is
-    listed once.
+    Files of one name get the nearest folder their paths differ in before it, folders they share passed over:
+    section1/study/x.parquet and section2/study/x.parquet are named section1/x and section2/x.
     """
-    found: dict[Path, _Found] = {}
+    names: dict[Path, str] = {}
+    above: dict[Path, list[str]] = {}  # the folders above each name not yet in it, the nearest last
 
     for path in paths:
         if path.is_dir():
-            files = [f for f in sorted(path.rglob("*.parquet")) if not _is_archive(f)]
-            for f in files:
-                found.setdefault(f.resolve(), _Found(f, f.relative_to(path).with_suffix("").as_posix(), _folders(path)))
+            for f in [f for f in sorted(path.rglob("*.parquet")) if not _is_archive(f)]:
+                names[f], above[f] = f.relative_to(path).with_suffix("").as_posix(), [*path.resolve().parts[1:]]
 
         elif path.is_file():
-            found.setdefault(path.resolve(), _Found(path, path.stem, _folders(path.parent)))
+            names[path], above[path] = path.stem, [*path.resolve().parent.parts[1:]]
 
         else:
             raise FileNotFoundError(f"no such file or folder: '{path}'")
 
-    _distinguish(list(found.values()))
-
-    return [(f.path, f.name) for f in found.values()]
-
-
-def _folders(path: Path) -> list[str]:
-    """List the names of the folder at the path and of those above it, the nearest last."""
-    return list(path.resolve().parts[1:])
-
-
-def _distinguish(found: list[_Found]) -> None:
-    """
-    Name apart the files of one name, by the nearest folder above each in which they differ, put before the name.
-
-    A folder shared by all the files of a name is passed over. Where three or more files share a name and one folder
-    tells only some apart, those still alike are told apart by a folder further up.
-    """
     while True:
-        names: dict[str, list[_Found]] = defaultdict(list)
-        for f in found:
-            names[f.name].append(f)
+        by_name: dict[str, list[Path]] = defaultdict(list)
+        for f, name in names.items():
+            by_name[name].append(f)
 
-        clashes = [alike for alike in names.values() if len(alike) > 1 and any(f.above for f in alike)]
+        clashes = [alike for alike in by_name.values() if len(alike) > 1 and any(above[f] for f in alike)]
         if not clashes:
-            return
+            return list(names.items())
 
         for alike in clashes:
-            while all(f.above for f in alike) and len({f.above[-1] for f in alike}) == 1:
+            while all(above[f] for f in alike) and len({above[f][-1] for f in alike}) == 1:
                 for f in alike:
-                    f.above.pop()
+                    above[f].pop()
 
             for f in alike:
-                if f.above:
-                    f.name = f"{f.above.pop()}/{f.name}"
+                if above[f]:
+                    names[f] = f"{above[f].pop()}/{names[f]}"
 
 
 def _is_archive(path: Path) -> bool:
