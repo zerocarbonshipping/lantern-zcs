@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+from collections import defaultdict
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
@@ -190,21 +191,43 @@ def _summaries(meta: dict[str, Any], name: str) -> dict[str, dict[str, str]]:
 
 
 def results_files(paths: list[Path]) -> list[tuple[Path, str]]:
-    """Results files with names: a file is named after itself, a file in a folder by its path in the folder."""
-    found: list[tuple[Path, str]] = []
+    """
+    Results files with names: a file is named after itself, a file in a folder by its path in the folder.
+
+    Files of one name get the nearest folder their paths differ in before it, folders they share passed over:
+    section1/study/x.parquet and section2/study/x.parquet are named section1/x and section2/x.
+    """
+    names: dict[Path, str] = {}
+    above: dict[Path, list[str]] = {}  # the folders above each name not yet in it, the nearest last
 
     for path in paths:
         if path.is_dir():
-            files = [f for f in sorted(path.rglob("*.parquet")) if not _is_archive(f)]
-            found.extend((f, f.relative_to(path).with_suffix("").as_posix()) for f in files)
+            for f in [f for f in sorted(path.rglob("*.parquet")) if not _is_archive(f)]:
+                names[f], above[f] = f.relative_to(path).with_suffix("").as_posix(), [*path.resolve().parts[1:]]
 
         elif path.is_file():
-            found.append((path, path.stem))
+            names[path], above[path] = path.stem, [*path.resolve().parent.parts[1:]]
 
         else:
             raise FileNotFoundError(f"no such file or folder: '{path}'")
 
-    return found
+    while True:
+        by_name: dict[str, list[Path]] = defaultdict(list)
+        for f, name in names.items():
+            by_name[name].append(f)
+
+        clashes = [alike for alike in by_name.values() if len(alike) > 1 and any(above[f] for f in alike)]
+        if not clashes:
+            return list(names.items())
+
+        for alike in clashes:
+            while all(above[f] for f in alike) and len({above[f][-1] for f in alike}) == 1:
+                for f in alike:
+                    above[f].pop()
+
+            for f in alike:
+                if above[f]:
+                    names[f] = f"{above[f].pop()}/{names[f]}"
 
 
 def _is_archive(path: Path) -> bool:

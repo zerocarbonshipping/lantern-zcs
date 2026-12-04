@@ -51,6 +51,19 @@ def test_data(single: Path, compiled: Path, working_folder: Path, monkeypatch: p
     ]
 
 
+def test_data_of_alike_names(single: Path, working_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two files of one name are both read, each named by the folder their paths differ in."""
+    for section in ["section1", "section2"]:
+        (working_folder / section / "study").mkdir(parents=True)
+        shutil.copy(single, working_folder / section / "study" / "x.parquet")
+
+    assert lantern(monkeypatch, "section1/study/x.parquet", "section2/study/x.parquet", "--data") == 0
+
+    runs = pl.read_csv(working_folder / "data.csv").get_column("run").unique().sort().to_list()
+
+    assert runs == ["section1/x", "section2/x"]
+
+
 def test_plot(single: Path, compiled: Path, working_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """--plot writes a plot of each run, of runs together, and one panel of it, as HTML pages."""
     args = ["--plot", "main_emission_absolute", "--plot", "main_fuel_consumed[study/a,study/b][hfo]"]

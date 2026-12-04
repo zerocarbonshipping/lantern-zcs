@@ -6,6 +6,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 <!-- What gets an entry: Navigate's CONTRIBUTING.md, Changelog. -->
 
+## [Unreleased]
+
+### Changed
+- Files of one name both load, named by the nearest folder their paths differ
+  in, `section1/x` and `section2/x`; the later replaced the earlier.
+
 ## [2.0.0] - 2026-12-02
 
 Reads results schema 1 and study schema 1.
