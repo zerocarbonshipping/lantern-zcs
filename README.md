@@ -40,7 +40,7 @@ lantern my_run.parquet \
 
 | Argument | Meaning |
 |---|---|
-| `PATH ...` | results files, or folders; a folder loads every `.parquet` file in it and below, named by its path in the folder, but a Horizon archive |
+| `PATH ...` | results files, or folders; a folder loads every `.parquet` file in it and below, named by its path in the folder, but a Horizon archive; files of one name get the nearest folder their paths differ in before it, `section1/x` and `section2/x` for `section1/study/x.parquet` and `section2/study/x.parquet` |
 | `--plot ID[RUN,...][PANEL]` | no viewer: write a plot as an interactive HTML page, see [Writing plots](#writing-plots) |
 | `--scale FACTOR` | with `--plot`: draw the text, margins and panel height of each page at `FACTOR` times their size, such as `0.8` for a small frame |
 | `--list` | no viewer: print the loaded runs and the id, section, title and panels of every plot with data, for `--plot` |
