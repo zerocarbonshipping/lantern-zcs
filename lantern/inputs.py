@@ -16,22 +16,30 @@ read as it is on disk now, which the run may predate.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
+from contextlib import contextmanager
 from enum import Enum
 from functools import cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from pathlib import Path
+    from collections.abc import Iterator, Mapping
 
 # the node types nothing references, as Navigate's parser prunes from them (navigate.parser._prune.ROOT_TYPES)
 ROOT_TYPES = ("Emission", "Fleet", "Fuel", "Levy", "Producer", "Regulation")
 CALCULATORS = frozenset({"Curve", "Forecast", "Surface", "Timetable", "Variable"})
 _PREVIEW = 80  # characters of a value its row shows
+# the logger Navigate's parser names each file it reads to, at debug level, and its lines: an Include, a Load and a node
+# pulled from the library's defaults/<NodeType>/<name>.inc
+_READ_LOG = "navigate.parser._collect"
+_INCLUDE = "[%s] Include %s"
+_LOAD = "[%s] Load %s from %s"
+_DEFAULT = '%s("%s") was retrieved from the defaults.'
 
 # Navigate ships no type information: its nodes and values are Any here
 type _Node = Any
@@ -89,20 +97,24 @@ class Inputs:
     """
     A deck read once by Navigate's parser, unfolded on demand.
 
-    The nodes are those a run of the deck builds: the parser drops every declaration no root type reaches.
+    The nodes are those a run of the deck builds: the parser drops every declaration no root type reaches. files are
+    the files the parser read, the deck first, each with the time it was last written, as POSIX seconds.
     """
 
     def __init__(self, deck: Path, assumptions: Path | None = None, params: Mapping[str, str] | None = None) -> None:
         """Read the deck, its library files from the assumptions folder, its %NAME% placeholders filled with params."""
         navigate = _navigate()
         parser = navigate.parser()
+        read = _FilesRead(assumptions)
 
         try:
-            parser.read_deck(deck, data_dir=assumptions, params=params)
+            with read.listening():
+                parser.read_deck(deck, data_dir=assumptions, params=params)
         except (OSError, navigate.error) as e:
             raise InputsError(f"Navigate cannot read the deck '{deck}': {e}") from e
 
         self.deck = deck
+        self.files = {path: path.stat().st_mtime for path in dict.fromkeys([deck, *read.files]) if path.is_file()}
         self.start: np.datetime64 = parser.general_nodes.model_definition.start_date
         self._nodes: dict[str, _Node] = {}
         self._by_type: dict[str, list[_Node]] = {}
@@ -187,18 +199,61 @@ class Inputs:
         return label, value
 
 
+class _FilesRead(logging.Handler):
+    """
+    Collect the files Navigate's parser reads, from the debug line it logs as it reads each.
+
+    Navigate does not otherwise say which files a deck read: its includes may sit outside the deck's folder, and only
+    some of the library's files are read.
+    """
+
+    def __init__(self, assumptions: Path | None) -> None:
+        super().__init__(logging.DEBUG)
+        self.assumptions = assumptions
+        self.files: list[Path] = []
+
+    @contextmanager
+    def listening(self) -> Iterator[None]:
+        """Listen to the parser's debug lines while the block runs, and leave its logger as it was."""
+        logger = logging.getLogger(_READ_LOG)
+        level = logger.level
+        logger.addHandler(self)
+        logger.setLevel(logging.DEBUG)
+
+        try:
+            yield
+        finally:
+            logger.removeHandler(self)
+            logger.setLevel(level)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        args = record.args if isinstance(record.args, tuple) else ()
+
+        if record.msg == _INCLUDE and len(args) == 2:
+            self.files.append(Path(str(args[1])))
+
+        elif record.msg == _LOAD and len(args) == 3:
+            self.files.append(Path(str(args[2])))
+
+        elif record.msg == _DEFAULT and len(args) == 2 and self.assumptions is not None:
+            self.files.append(self.assumptions / "defaults" / str(args[0]) / f"{args[1]}.inc")
+
+
 # --- the rows of a node ------------------------------------------------------------------------------------------------
 
 
 def _attribute_rows(node: _Node) -> list[Row]:
     """List a row per attribute the deck sets, in the order Navigate declares them, then a row per command it uses."""
-    rows = []
+    return [_value_row(f"{_node_id(node)}/{name}", name, value, kind) for name, value, kind in _set(node)]
 
+
+def _set(node: _Node) -> Iterator[tuple[str, object, str | None]]:
+    """Yield what the deck sets on a node, lazily: each attribute with a value, then each command it uses, as kind command."""
     for attribute in node.deck_attributes:
         value = getattr(node, _snake(attribute), None)
 
         if value is not None:
-            rows.append(_value_row(f"{_node_id(node)}/{attribute}", attribute, value))
+            yield attribute, value, None
 
     for command in node.deck_commands:
         name = _command_attribute(node, command)
@@ -206,9 +261,7 @@ def _attribute_rows(node: _Node) -> list[Row]:
 
         # a command the deck does not use leaves its dictionary empty, or holding None
         if value and _items(value):
-            rows.append(_value_row(f"{_node_id(node)}/{command}", command, value, kind="command"))
-
-    return rows
+            yield command, value, "command"
 
 
 def _value(node: _Node, attribute: str) -> object:
@@ -268,7 +321,11 @@ def _row(
 
 
 def _node_row(node: _Node, label: str, row_id: str | None = None, kind: str = "node") -> Row:
-    """Make the row of a node: a calculator plots, any other node unfolds; the preview names it where the label does not."""
+    """
+    Make the row of a node: a calculator plots, any other node unfolds if the deck sets anything on it.
+
+    The preview names the node where the label does not.
+    """
     calculator = _is_calculator(node)
     preview = None if label == node.name else node.name
 
@@ -278,7 +335,7 @@ def _node_row(node: _Node, label: str, row_id: str | None = None, kind: str = "n
         kind,
         node_type=node.type.value,
         preview=preview,
-        expandable=not calculator,
+        expandable=not calculator and next(_set(node), None) is not None,
         plottable=calculator,
     )
 
@@ -340,7 +397,9 @@ def _text(value: object) -> str:
         return str(value).upper()
 
     if isinstance(value, int | float | np.number):
-        return f"{float(value):g}"
+        # short where that is exact, every digit where it would round: a number's figure and table show this text
+        short = f"{float(value):g}"
+        return short if float(short) == float(value) else repr(float(value))
 
     if isinstance(value, Enum):
         return value.name

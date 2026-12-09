@@ -13,6 +13,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   selected run's deck, read by Navigate's parser as it is on disk now, as a
   tree to unfold from Navigate's root nodes, and draws the input clicked: a
   Curve, Forecast, Surface or Timetable, a number, or a table of any input.
+  It warns when a file the deck read was written after the run was made.
   `--assumptions DIR` is the folder of the deck's library files.
   `Inputs | Outputs` above the sidebar switches sides; the output side needs
   no Navigate.

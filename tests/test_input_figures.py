@@ -89,6 +89,21 @@ def test_the_table_view_of_a_surface_has_a_column_per_x() -> None:
     assert [list(column) for column in table.cells["values"]] == [[0.0, 1.0], [0.5, 0.8], [1.6, 2.3]]
 
 
+@pytest.mark.parametrize(
+    ("input_row", "value"),
+    [
+        (row("Process:methanol_synthesis/Feeds/0", "water", "reference", "Feedstock"), "Feedstock water"),
+        (row("Plant:plant_methanol/set_feed_transport/0", "water", "reference", "Transport", "truck"), "Transport truck"),
+        (row("Fleet:fleet_a/SpeedAlignment", "SpeedAlignment", "choice", preview="FLEET"), "FLEET"),
+    ],
+)
+def test_the_table_of_an_input_with_no_figure_names_its_value(input_row: Row, value: str) -> None:
+    """A reference to a node the deck sets nothing on is a leaf: its table names the node, by type and name."""
+    table = input_figures.build(input_row, None, STYLE).data[0]
+
+    assert [list(column) for column in table.cells["values"]] == [[input_row["label"]], [value]]
+
+
 def test_a_view_an_input_lacks_falls_back_to_its_first() -> None:
     choice = row("Fleet:fleet_a/SpeedAlignment", "SpeedAlignment", "choice", preview="FLEET")
 

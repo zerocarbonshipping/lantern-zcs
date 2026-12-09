@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from collections import Counter
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any, TypedDict
 
@@ -252,8 +253,21 @@ class Session:
         if key not in self._decks:
             self._decks[key] = Inputs(self.deck, self.assumptions, params)
 
+        deck = self._decks[key]
         created = str(made.get("created", ""))[:10]
         notes = [_note(f"Read from {self.deck} as it is on disk now" + (f"; the run was made {created}" if created else ""))]
+        written = _written_after(deck.files, made.get("created"))
+
+        if written:
+            newest = max(written, key=deck.files.__getitem__)
+            date = datetime.fromtimestamp(deck.files[newest], UTC).date()
+            notes.append(
+                _note(
+                    f"{len(written)} of the {len(deck.files)} files the deck read were written after the run was made, "
+                    f"the newest {newest.name} on {date}: the run may have read other inputs than these",
+                    warning=True,
+                )
+            )
 
         if made.get("deck") and made["deck"] != self.deck.stem:
             notes.append(_note(f"The run was made from a deck named {made['deck']}, not {self.deck.name}", warning=True))
@@ -261,11 +275,26 @@ class Session:
         if made.get("navigate_version") not in {None, "unknown", _navigate_version()}:
             notes.append(_note(f"The run was made by Navigate {made['navigate_version']}, read by {_navigate_version()}"))
 
-        return self._decks[key], notes
+        return deck, notes
 
 
 def _note(text: str, warning: bool = False) -> dict[str, object]:
     return {"text": text, "warning": warning}
+
+
+def _written_after(files: dict[Path, float], created: object) -> list[Path]:
+    """
+    List the files last written after a run was made, by its metadata's created, an ISO 8601 time.
+
+    A fresh checkout writes every file, so a run made before it finds them all written after; none is listed if created
+    is missing or unreadable.
+    """
+    try:
+        made = datetime.fromisoformat(str(created)).timestamp()
+    except ValueError:
+        return []
+
+    return [path for path, written in files.items() if written > made]
 
 
 def _navigate_version() -> str | None:

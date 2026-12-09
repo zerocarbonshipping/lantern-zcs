@@ -113,9 +113,14 @@ def _calculator(leaf: Leaf, label: str, color: str) -> go.Figure:
 
 
 def _table(row: Row, leaf: Leaf | None) -> tuple[list[str], list[list[object]]]:
-    """Return a table's header and columns: the calculator's points, or the input and its value."""
+    """Return a table's header and columns: the calculator's points, or the input and its value, a node by type and name."""
     if leaf is None:
-        return ["Input", "Value"], [[row["label"]], [row["preview"] or ""]]
+        value = row["preview"] or ""
+
+        if row["kind"] == "reference":
+            value = f"{row['node_type']} {value or row['label']}"
+
+        return ["Input", "Value"], [[row["label"]], [value]]
 
     kind = leaf["node_type"]
 

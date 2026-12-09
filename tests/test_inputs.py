@@ -11,17 +11,19 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import pytest
 
-from lantern.inputs import ROOT_TYPES, Inputs, InputsError, Row, _command_attribute, _snake
+from lantern.inputs import ROOT_TYPES, Inputs, InputsError, Row, _command_attribute, _snake, _text
 from lantern.server import make_server
 from lantern.session import Session
 
@@ -128,7 +130,11 @@ def test_an_expression_unfolds_into_its_calculators(example: Inputs) -> None:
 
 @pytest.mark.parametrize("deck", ["coverage", "example"])
 def test_every_node_is_reached_from_the_roots(deck: str, request: pytest.FixtureRequest) -> None:
-    """Through attributes, expressions and commands alike; a node reached only through an expression is a common case."""
+    """
+    Through attributes, expressions and commands alike; a node reached only through an expression is a common case.
+
+    A node the deck sets nothing on is reached as a leaf, a row that references it.
+    """
     inputs: Inputs = request.getfixturevalue(deck)
     reached: set[str] = set()
     queue = [row["id"] for row in inputs.roots()]
@@ -143,9 +149,63 @@ def test_every_node_is_reached_from_the_roots(deck: str, request: pytest.Fixture
         if node_id:
             reached.add(node_id)
 
-        queue += [row["id"] for row in inputs.children(row_id) if row["expandable"] or row["plottable"]]
+        queue += [row["id"] for row in inputs.children(row_id) if row["expandable"] or row["node_type"]]
 
     assert reached == set(inputs._nodes)
+
+
+@pytest.mark.parametrize("deck", ["coverage", "example"])
+def test_a_row_unfolds_if_and_only_if_it_has_rows(deck: str, request: pytest.FixtureRequest) -> None:
+    """A reference to a node the deck sets nothing on, such as a Feedstock named only, is no row to unfold."""
+    inputs: Inputs = request.getfixturevalue(deck)
+    seen: set[str] = set()
+    queue = inputs.roots()
+    wrong = []
+
+    while queue:
+        row = queue.pop()
+
+        if row["id"] in seen:
+            continue
+        seen.add(row["id"])
+        children = inputs.children(row["id"])
+
+        if row["expandable"] != bool(children):
+            wrong.append(row["id"])
+        queue += children
+
+    assert wrong == []
+
+
+def test_a_reference_to_a_node_the_deck_sets_nothing_on_is_a_leaf(coverage: Inputs) -> None:
+    row = coverage.row("Process:methanol_synthesis/Feeds/0")
+
+    assert (row["label"], row["kind"], row["node_type"]) == ("water", "reference", "Feedstock")
+    assert not row["expandable"]
+    assert not row["plottable"]
+
+
+@pytest.mark.parametrize(
+    ("value", "text"), [(10, "10"), (1e7, "1e+07"), (0.25, "0.25"), (0.988988988988989, "0.988988988988989")]
+)
+def test_a_number_is_short_where_that_is_exact(value: float, text: str) -> None:
+    """Its figure and table show the text, so it rounds no value."""
+    assert _text(value) == text
+
+
+@pytest.mark.parametrize("deck", ["coverage", "example"])
+def test_the_files_read_are_the_deck_its_includes_and_the_library_files_it_used(
+    deck: str, request: pytest.FixtureRequest
+) -> None:
+    inputs: Inputs = request.getfixturevalue(deck)
+    folders = {path.parent.name for path in inputs.files}
+
+    assert next(iter(inputs.files)) == inputs.deck
+    assert "includes" in folders
+    assert all(path.is_file() for path in inputs.files)
+
+    if deck == "example":
+        assert {"modules", "Vessel"} <= folders  # a module it loads, a default file of a Vessel it uses
 
 
 @pytest.mark.parametrize("deck", ["coverage", "example"])
@@ -254,6 +314,28 @@ def test_a_deck_of_another_name_than_the_runs_is_a_warning(single: Path) -> None
     notes = Session([single], REPO / EXAMPLE, REPO / "assumptions").inputs(["attribute_coverage"])["notes"]
 
     assert {"text": "The run was made from a deck named attribute_coverage, not example_1.nav", "warning": True} in notes  # type: ignore[operator]
+
+
+def test_files_written_after_the_run_are_a_warning(single: Path, tmp_path: Path) -> None:
+    """The deck as it is on disk may not be the one the run read: a file written since says so, by name."""
+    assert REPO is not None
+    deck = tmp_path / "attribute_coverage.nav"
+    shutil.copytree((REPO / COVERAGE).parent, tmp_path, dirs_exist_ok=True)
+    made = datetime.fromisoformat(str(Session([single]).files["attribute_coverage"].provenance["created"])).timestamp()
+
+    for path in tmp_path.rglob("*"):
+        os.utime(path, (made - 86400, made - 86400))
+
+    before = Session([single], deck).inputs(["attribute_coverage"])["notes"]
+    os.utime(tmp_path / "includes" / "nav_fuel.inc", (made + 86400, made + 86400))
+    after = Session([single], deck).inputs(["attribute_coverage"])["notes"]
+
+    assert not any(note["warning"] for note in before)  # type: ignore[attr-defined]
+    assert {
+        "text": "1 of the 9 files the deck read were written after the run was made, the newest nav_fuel.inc on "
+        f"{datetime.fromtimestamp(made + 86400, UTC).date()}: the run may have read other inputs than these",
+        "warning": True,
+    } in after  # type: ignore[operator]
 
 
 def test_a_figure_and_a_table_of_an_input(session: Session) -> None:
