@@ -7,6 +7,8 @@ The server takes a free port, never Lantern's 8050, so it does not clash with a 
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -139,6 +141,16 @@ def test_inputs_without_a_deck(url: str) -> None:
         "notes": [],
         "roots": [],
     }
+
+
+def test_the_viewer_loads_without_navigate_or_numpy() -> None:
+    """Neither is a dependency of Lantern's: only reading a deck imports them, numpy coming with Navigate."""
+    code = (
+        "import sys; sys.modules['navigate'] = sys.modules['numpy'] = None; "
+        "import lantern.__main__, lantern.input_figures, lantern.inputs, lantern.server, lantern.session"
+    )
+
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 @pytest.mark.parametrize(

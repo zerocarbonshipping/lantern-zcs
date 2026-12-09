@@ -10,14 +10,16 @@ Nodes are shared across a deck, so an id names what a row shows, not where it si
 name, `Vessel:feeder_oil`, an attribute that and its deck name, `Vessel:feeder_oil/PropulsionLoad`, and an item the
 attribute's id and its position, `Fleet:feeders/Vessels/0`.
 
-Navigate is imported on the first deck read, never before, so the output side works without it installed. The deck is
-read as it is on disk now, which the run may predate.
+Navigate is imported on the first deck read, never before, so the output side works without it installed; so is numpy,
+which comes with Navigate and is no dependency of Lantern's. The deck is read as it is on disk now, which the run may
+predate.
 """
 
 from __future__ import annotations
 
 import logging
 import math
+import numbers
 import re
 from contextlib import contextmanager
 from enum import Enum
@@ -25,10 +27,10 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
-import numpy as np
-
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
+
+    import numpy as np
 
 # the node types nothing references, as Navigate's parser prunes from them (navigate.parser._prune.ROOT_TYPES)
 ROOT_TYPES = ("Emission", "Fleet", "Fuel", "Levy", "Producer", "Regulation")
@@ -104,6 +106,8 @@ class Inputs:
     def __init__(self, deck: Path, assumptions: Path | None = None, params: Mapping[str, str] | None = None) -> None:
         """Read the deck, its library files from the assumptions folder, its %NAME% placeholders filled with params."""
         navigate = _navigate()
+        import numpy as np  # here, with Navigate: Lantern does not depend on it
+
         parser = navigate.parser()
         read = _FilesRead(assumptions)
 
@@ -376,7 +380,7 @@ def _plain_kind(value: object) -> str:
     if isinstance(value, bool):
         return "flag"
 
-    if isinstance(value, int | float | np.number | _navigate().scalar):
+    if isinstance(value, numbers.Real | _navigate().scalar):
         return "number"
 
     if isinstance(value, Enum):
@@ -408,7 +412,7 @@ def _text(value: object) -> str:
     if isinstance(value, bool):
         return str(value).upper()
 
-    if isinstance(value, int | float | np.number):
+    if isinstance(value, numbers.Real):
         # short where that is exact, every digit where it would round: a number's figure and table show this text
         short = f"{float(value):g}"
         return short if float(short) == float(value) else repr(float(value))
@@ -511,13 +515,15 @@ def _number(value: object) -> float | str | None:
     if isinstance(value, _navigate().scalar):
         value = value.get()
 
-    if isinstance(value, int | float | np.number):
+    if isinstance(value, numbers.Real):
         return float(value) if math.isfinite(value) else None
 
     return None if value is None else repr(value)
 
 
 def _numbers(values: object) -> list[float | None]:
+    import numpy as np  # with Navigate
+
     return [float(v) if math.isfinite(v) else None for v in np.asarray(values, dtype=float).ravel()]
 
 
@@ -528,6 +534,8 @@ def _dates(years: object, start: np.datetime64) -> list[str]:
     The inverse of Navigate's dates_to_years: each calendar year counts as one year, leap or not, so 1 January is always
     a whole number of years from 1 January.
     """
+    import numpy as np  # with Navigate
+
     start_year = start.astype("datetime64[Y]")
     origin = start_year.astype("datetime64[D]")
     offset = float(_navigate().dates_to_years(np.array([start], dtype="datetime64[D]"), origin)[0])

@@ -143,7 +143,8 @@ local_partial_types = true
 module = ["plotly.*"]
 ignore_missing_imports = true
 
-# Navigate ships no types either, and the lint job runs without it installed; only lantern.inputs imports it
+# Navigate ships no types either, and the lint job runs without it or numpy, which comes with it, installed; only
+# lantern.inputs imports them
 [[tool.mypy.overrides]]
-module = ["navigate.*"]
+module = ["navigate.*", "numpy.*"]
 ignore_missing_imports = true
