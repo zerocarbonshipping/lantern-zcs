@@ -146,6 +146,12 @@ def test_missing_path(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
     assert "no such file or folder" in capsys.readouterr().err
 
 
+def test_missing_deck(single: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """A --deck that does not exist stops with a message, before anything is served."""
+    assert lantern(monkeypatch, single, "--deck", "missing.nav", "--list") == 1
+    assert "no deck at 'missing.nav'" in capsys.readouterr().err
+
+
 def test_init(working_folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """--init writes the packaged plots.yaml into the current folder, and leaves one already there alone."""
     written = working_folder / "plots.yaml"

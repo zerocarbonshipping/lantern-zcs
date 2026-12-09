@@ -109,6 +109,9 @@ function render() {
     return item;
   }));
 
+  showSide();
+  if (side === "inputs") return renderInputs();
+
   const list = $("plots");
   list.replaceChildren();
   let section = null;
@@ -152,7 +155,7 @@ async function show(id, view, panel = null) {
 
   const params = query({ run: runs, view, panel });
   const figure = await api(`/api/plots/${encodeURIComponent(id)}?${params}`);
-  if (request !== requests) return; // only the latest request is drawn
+  if (request !== requests || side !== "outputs") return; // only the latest request is drawn, on its side
   ({ panels, cells } = figure.layout.meta);
   if (!panels.some(([value]) => value === panel)) panel = null;
 
@@ -190,6 +193,7 @@ function setTheme(theme) {
     localStorage.setItem("lantern.theme", theme);
   } catch {}
 
+  if (side === "inputs") return redrawInput();
   if (current && runs.length) show(current, $("view").value, $("panel").value || null);
 }
 
@@ -236,11 +240,12 @@ const themeRadio = $("theme").querySelector(`input[value="${document.documentEle
 (themeRadio || $("theme").querySelector('input[value="system"]')).checked = true;
 $("theme").onchange = (e) => setTheme(e.target.value);
 systemDark.onchange = () => setTheme($("theme").querySelector(":checked").value);
-$("view").onchange = (e) => show(current, e.target.value);
+$("view").onchange = (e) => (side === "inputs" ? showInput(currentInput, e.target.value) : show(current, e.target.value));
 $("panel").onchange = (e) => show(current, $("view").value, e.target.value || null);
 window.onkeydown = (e) => { if (e.key === "Escape" && $("panel").value) show(current, $("view").value); };
 $("refresh").onclick = async (e) => {
   e.target.disabled = true;
+  forgetTree(); // the deck too is read again
 
   try {
     await load(await api("/api/refresh", { method: "POST" }));
@@ -289,5 +294,6 @@ for (const gutter of document.querySelectorAll(".gutter")) {
 window.ondragover = (e) => e.preventDefault();
 window.ondrop = (e) => { e.preventDefault(); upload(e.dataTransfer.files); };
 
+setupInputs();
 api("/api/state").then(load);
 setInterval(check, 2000);

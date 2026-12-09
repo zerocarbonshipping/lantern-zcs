@@ -8,6 +8,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+- An input side, a prototype: `lantern RUN.parquet --deck DECK.nav` shows the
+  selected run's deck, read by Navigate's parser as it is on disk now, as a
+  tree to unfold from Navigate's root nodes, and draws the input clicked: a
+  Curve, Forecast, Surface or Timetable, a number, or a table of any input.
+  `--assumptions DIR` is the folder of the deck's library files.
+  `Inputs | Outputs` above the sidebar switches sides; the output side needs
+  no Navigate.
+
 ### Changed
 - Files of one name both load, named by the nearest folder their paths differ
   in, `section1/x` and `section2/x`; the later replaced the earlier.

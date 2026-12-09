@@ -64,6 +64,7 @@ def api(url: str, method: str = "GET", body: bytes | None = None, headers: dict[
         ("/", "text/html"),
         ("/app.js", "text/javascript"),
         ("/buttons.js", "text/javascript"),
+        ("/inputs.js", "text/javascript"),
         ("/app.css", "text/css"),
         ("/logo.svg", "image/svg+xml"),
         ("/plotly.js", "text/javascript"),
@@ -129,11 +130,29 @@ def test_upload_and_remove(url: str, single: Path) -> None:
     assert [f["name"] for f in removed["files"]] == ["attribute_coverage"]
 
 
+def test_inputs_without_a_deck(url: str) -> None:
+    """Without --deck the input side says how to get one; it needs no Navigate for that."""
+    state = api(f"{url}/api/inputs?run=attribute_coverage")
+
+    assert state == {
+        "message": "Start Lantern with --deck, the deck the runs were made from, to see a run's inputs",
+        "notes": [],
+        "roots": [],
+    }
+
+
 @pytest.mark.parametrize(
     ("method", "path", "body", "status", "message"),
     [
         ("POST", "/api/files", b"not parquet", 400, "'bad' is not a Navigate results file"),
         ("GET", "/api/plots/no_such_plot", None, 400, "no plot 'no_such_plot' in plots.yaml"),
+        (
+            "GET",
+            "/api/inputs/children?run=attribute_coverage&id=Fleet",
+            None,
+            400,
+            "Start Lantern with --deck, the deck the runs were made from, to see a run's inputs",
+        ),
         ("GET", "/no/such/path", None, 404, "not found"),
         ("POST", "/no/such/path", None, 404, "not found"),
         ("DELETE", "/no/such/path", None, 404, "not found"),

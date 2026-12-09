@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
@@ -24,7 +24,7 @@ class Results:
     """
     A loaded results file: its name, units and runs, and the prepared lines of every plot with data, by plot id.
 
-    The file itself is not kept.
+    It keeps how its run was made, as data.PROVENANCE names it, but not the file itself.
     """
 
     name: str
@@ -32,6 +32,7 @@ class Results:
     runs: list[str]
     compiled: bool
     plots: dict[str, pl.DataFrame]
+    provenance: dict[str, Any] = field(default_factory=dict)
 
 
 def load(source: Path | bytes, name: str, plots: tuple[Plot, ...]) -> Results:
@@ -51,4 +52,4 @@ def load(source: Path | bytes, name: str, plots: tuple[Plot, ...]) -> Results:
     prepared = {plot_id: pl.concat(frames) for plot_id, frames in lines.items() if frames}
     print(f"Loaded {name}: {len(file.runs)} run(s), {len(prepared)} of {len(plots)} plots with data", flush=True)
 
-    return Results(name, file.units, file.runs, file.compiled, prepared)
+    return Results(name, file.units, file.runs, file.compiled, prepared, file.provenance)

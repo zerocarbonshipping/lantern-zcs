@@ -13,11 +13,17 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import urllib.request
 from pathlib import Path
+from typing import Any
+from urllib.parse import quote
 
 import pytest
 
 from lantern.inputs import ROOT_TYPES, Inputs, InputsError, Row, _command_attribute, _snake
+from lantern.server import make_server
+from lantern.session import Session
 
 navigate = pytest.importorskip("navigate")
 
@@ -218,3 +224,67 @@ def test_the_output_side_never_imports_navigate() -> None:
     imported = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
 
     assert imported == "False"
+
+
+# --- the session: the selected run's deck, as the page asks for it ------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def session(single: Path) -> Session:
+    """Open a session of the attribute_coverage run, given the deck it was made from."""
+    assert REPO is not None
+    return Session([single], REPO / COVERAGE, REPO / "assumptions")
+
+
+def test_the_input_side_shows_the_tree_of_the_selected_run(session: Session) -> None:
+    state = session.inputs(["attribute_coverage"])
+
+    assert state["message"] is None
+    assert [row["label"] for row in state["roots"]] == list(ROOT_TYPES)  # type: ignore[attr-defined]
+    assert "as it is on disk now; the run was made 2026-" in state["notes"][0]["text"]  # type: ignore[index]
+
+
+@pytest.mark.parametrize(("runs", "message"), [([], "Select one run to see its inputs"), (["a", "b"], "Select one run")])
+def test_the_input_side_needs_one_run(session: Session, runs: list[str], message: str) -> None:
+    assert str(session.inputs(runs)["message"]).startswith(message)
+
+
+def test_a_deck_of_another_name_than_the_runs_is_a_warning(single: Path) -> None:
+    assert REPO is not None
+    notes = Session([single], REPO / EXAMPLE, REPO / "assumptions").inputs(["attribute_coverage"])["notes"]
+
+    assert {"text": "The run was made from a deck named attribute_coverage, not example_1.nav", "warning": True} in notes  # type: ignore[operator]
+
+
+def test_a_figure_and_a_table_of_an_input(session: Session) -> None:
+    figure = json.loads(session.input_figure(["attribute_coverage"], "Forecast:fc_trade_growth", None))
+    table = json.loads(session.input_figure(["attribute_coverage"], "Forecast:fc_trade_growth", "table"))
+    csv, name = session.input_table(["attribute_coverage"], "Vessel:vessel_oil/PropulsionLoad")
+
+    assert (figure["data"][0]["type"], figure["data"][0]["x"]) == ("scatter", ["2025-01-01", "2030-01-01", "2035-01-01"])
+    assert table["data"][0]["type"] == "table"
+    assert (csv, name) == ("Input,Value\nPropulsionLoad,10\n", "PropulsionLoad of Vessel vessel_oil.csv")
+
+
+def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
+    """The page's three requests: the tree's top, a row's children, an input's figure."""
+    assert REPO is not None
+    server = make_server(Session([single], REPO / COVERAGE, REPO / "assumptions"), 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}/api/inputs"
+
+    def get(path: str) -> Any:
+        with urllib.request.urlopen(base + path, timeout=60) as answer:
+            return json.loads(answer.read())
+
+    try:
+        roots = get("?run=attribute_coverage")["roots"]
+        fleets = get("/children?run=attribute_coverage&id=Fleet")
+        figure = get(f"/figure?run=attribute_coverage&id={quote('Vessel:vessel_oil/PropulsionLoad')}")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert len(roots) == len(ROOT_TYPES)
+    assert [row["id"] for row in fleets] == ["Fleet:fleet_a", "Fleet:fleet_b"]
+    assert figure["data"][0]["type"] == "indicator"

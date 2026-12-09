@@ -134,6 +134,18 @@ class Inputs:
 
         return [_value_row(f"{row_id}/{i}", label, item) for i, (label, item) in enumerate(_items(value))]
 
+    def row(self, row_id: str) -> Row:
+        """Return the row of an id, as children() gives it: what the page shows of the input it clicked."""
+        if row_id in ROOT_TYPES:
+            return next(row for row in self.roots() if row["id"] == row_id)
+
+        label, value = self._resolve(row_id)
+
+        if "/" not in row_id:
+            return _node_row(value, label)
+
+        return _value_row(row_id, label, value, kind="command" if row_id.rsplit("/", 1)[-1].startswith("set_") else None)
+
     def leaf(self, row_id: str) -> dict[str, object]:
         """Return what a figure of a calculator needs: its table, and the multiplier, addition and bounds Navigate applies."""
         value = self._lookup(row_id)
@@ -145,6 +157,10 @@ class Inputs:
 
     def _lookup(self, row_id: str) -> object:
         """Find the node or value an id names: a node, then an attribute or command of it, then items down its value."""
+        return self._resolve(row_id)[1]
+
+    def _resolve(self, row_id: str) -> tuple[str, object]:
+        """Find the node or value an id names, with the label its row has: the node's, attribute's or item's."""
         node_id, _, path = row_id.partition("/")
         node = self._nodes.get(node_id)
 
@@ -152,10 +168,10 @@ class Inputs:
             raise InputsError(f"'{row_id}' is not an input of {self.deck.name}")
 
         if not path:
-            return node
+            return str(node.name), node
 
         attribute, *steps = path.split("/")
-        value = _value(node, attribute)
+        label, value = attribute, _value(node, attribute)
 
         if value is None:
             raise InputsError(f"'{row_id}' is not an input of {self.deck.name}")
@@ -166,9 +182,9 @@ class Inputs:
             if not (step.isdigit() and int(step) < len(items)):
                 raise InputsError(f"'{row_id}' is not an input of {self.deck.name}")
 
-            value = items[int(step)][1]
+            label, value = items[int(step)]
 
-        return value
+        return label, value
 
 
 # --- the rows of a node ------------------------------------------------------------------------------------------------
@@ -380,7 +396,8 @@ def _calculator_data(node: _Node, start: np.datetime64) -> dict[str, object]:
         data |= {"value": _number(node.value), "applied": _number(node.get())}
 
     elif kind in {"Curve", "Forecast"}:
-        data |= {"x": _numbers(node.x), "y": _numbers(node.y)}
+        # how the calculator reads between its points: LINEAR, PREVIOUS, NEXT, NEAREST or NEAREST_UP
+        data |= {"x": _numbers(node.x), "y": _numbers(node.y), "interpolate": node.interpolate.name}
 
     elif kind in {"Surface", "Timetable"}:
         z = [_numbers(node.get(node.x, y)) for y in node.y]

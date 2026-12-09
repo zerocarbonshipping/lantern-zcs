@@ -14,6 +14,7 @@ from plotly.offline import get_plotlyjs
 
 from lantern.config import ConfigError
 from lantern.data import ResultsFileError
+from lantern.inputs import InputsError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,6 +26,7 @@ ASSETS = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
     "/buttons.js": ("buttons.js", "text/javascript"),
+    "/inputs.js": ("inputs.js", "text/javascript"),
     "/app.css": ("app.css", "text/css"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
 }
@@ -59,7 +61,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         try:
             route(unquote(url.path), parse_qs(url.query))
-        except (OSError, ResultsFileError, ConfigError) as e:
+        except (OSError, ResultsFileError, ConfigError, InputsError) as e:
             self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
 
     def _get(self, path: str, params: dict[str, list[str]]) -> None:
@@ -78,6 +80,20 @@ class _Handler(BaseHTTPRequestHandler):
 
         elif path == "/api/catalogue":
             self._json(self._query(self.session.catalogue, runs))
+
+        elif path == "/api/inputs":
+            self._json(self._query(self.session.inputs, runs))
+
+        elif path == "/api/inputs/children":
+            self._json(self._query(self.session.input_children, runs, query.get("id", "")))
+
+        elif path == "/api/inputs/figure":
+            figure = self._query(self.session.input_figure, runs, query.get("id", ""), query.get("view"))
+            self._send(figure.encode(), "application/json")
+
+        elif path == "/api/inputs/table.csv":
+            csv, name = self._query(self.session.input_table, runs, query.get("id", ""))
+            self._send(csv.encode(), "text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
         elif path.startswith("/api/plots/") and path.endswith(".csv"):
             plot_id = path.removeprefix("/api/plots/").removesuffix(".csv")

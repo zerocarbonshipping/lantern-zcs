@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 LABELS = ("kind", "node", "attribute", "key1", "key2")
+# what the metadata says of how the run was made
+PROVENANCE = ("deck", "params", "created", "navigate_version")
 COLUMNS = (*LABELS, "date", "value")
 _YEAR = 365.25
 # the versions of the results file layout, its schema_version, this Lantern reads
@@ -39,7 +41,8 @@ class ResultsFile:
     An opened results file, its table read lazily.
 
     It carries its name, the unit of each attribute, its runs, each run's summary runs by column, the length of each
-    time step in years and the heating values, GJ/t, of its fuels and of each plant's fuel.
+    time step in years and the heating values, GJ/t, of its fuels and of each plant's fuel, and the run's provenance:
+    the name of its deck, the values of the deck's placeholders, when it was made and by which Navigate.
     """
 
     name: str
@@ -51,6 +54,7 @@ class ResultsFile:
     heating_values: dict[str, float]
     plant_fuel: dict[str, str]
     compiled: bool
+    provenance: dict[str, Any] = field(default_factory=dict)
 
     def scan_runs(self, runs: list[str]) -> pl.LazyFrame:
         """Scan the rows of the runs lazily: run, labels, date and value; the row groups of other runs are skipped."""
@@ -111,6 +115,7 @@ def open_file(source: Path | bytes, name: str) -> ResultsFile:
         constants.get("lower_heating_value", {}),
         meta.get("plant_fuel", {}),
         compiled,
+        {key: meta[key] for key in PROVENANCE if key in meta},
     )
 
 
