@@ -1,6 +1,9 @@
 """
 lantern [PATH ...]: open the viewer with the results files at PATH, a folder loading every .parquet below it.
 
+With --deck, the page shows a run's inputs too: the deck it was made from, read by Navigate's parser as it is on disk now,
+its library files from the --assumptions folder.
+
 With --plot or --data, write a plot to plots/ or the rows to data.csv in the current folder instead of serving them.
 --plot draws one plot, or one panel of it, of each run or of runs together, by the ids --list prints; --scale sizes
 its pages. --init writes the plots.yaml Lantern ships with into the current folder, to edit. --version names the
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import os
 import re
 import sys
 import webbrowser
@@ -26,6 +30,8 @@ PORT = 8050
 PLOTS = Path("plots")
 DATA = Path("data.csv")
 CATALOGUE = Path("plots.yaml")
+# the variable Navigate reads its assumptions folder from
+ASSUMPTIONS_ENV = "ASSUMPTIONS_DATA_DIR"
 _PLOT = re.compile(r"([^\[\],]+)(?:\[([^\[\]]*)\](?:\[([^\[\]]*)\])?)?")
 
 
@@ -82,6 +88,19 @@ def main() -> int:
         help="with --plot, draw the text, margins and panel height of each page at FACTOR times their size, "
         "such as 0.8 for a small frame",
     )
+    parser.add_argument(
+        "--deck",
+        type=Path,
+        metavar="DECK",
+        help="the deck (.nav) the runs were made from, to show a run's inputs; read as it is on disk now, with Navigate",
+    )
+    parser.add_argument(
+        "--assumptions",
+        type=Path,
+        metavar="DIR",
+        default=os.environ.get(ASSUMPTIONS_ENV),
+        help=f"the assumptions folder the deck's library files come from, as Navigate's -d; {ASSUMPTIONS_ENV} by default",
+    )
     parser.add_argument("--list", action="store_true", help="print the runs and the ids and panels of the plots with data")
     parser.add_argument("--data", action="store_true", help=f"write the rows of the results files as one CSV, {DATA}")
     parser.add_argument(
@@ -101,7 +120,10 @@ def main() -> int:
         if (args.init or args.data) and not (args.plot or args.list):
             return 0
 
-        session = Session(args.paths)
+        if args.deck is not None and not args.deck.is_file():
+            raise FileNotFoundError(f"no deck at '{args.deck}'")
+
+        session = Session(args.paths, args.deck, args.assumptions)
 
         if args.list:
             sys.stdout.write(export.listing(session))

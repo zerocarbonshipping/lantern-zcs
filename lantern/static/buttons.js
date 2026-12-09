@@ -4,14 +4,15 @@ const syncIcon = { width: 16, height: 16, transform: "matrix(1 0 0 1 0 0)", path
 
 const yAxes = (layout) => Object.keys(layout).filter((key) => /^yaxis\d*$/.test(key));
 
-function modebarButtons(id, params, layout, redraw) {
+// csvUrl is the table's download; a plot's by default
+function modebarButtons(id, params, layout, redraw, csvUrl = `/api/plots/${encodeURIComponent(id)}.csv?${params}`) {
   const svg = {
     name: "Download plot as SVG", icon: Plotly.Icons.camera,
     click: (gd) => Plotly.downloadImage(gd, { format: "svg", filename: id }),
   };
   const csv = {
     name: "Download data as CSV", icon: Plotly.Icons.disk,
-    click: () => window.location.assign(`/api/plots/${encodeURIComponent(id)}.csv?${params}`),
+    click: () => window.location.assign(csvUrl),
   };
   const sync = {
     name: syncedY ? "Give each panel its own y axis" : "Share one y axis across the panels", icon: syncIcon,

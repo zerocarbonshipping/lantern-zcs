@@ -9,6 +9,7 @@
   <script>try { document.documentElement.dataset.theme = localStorage.getItem("lantern.theme") || "system"; } catch {}</script>
   <script src="/plotly.js" defer></script>
   <script src="/buttons.js" defer></script>
+  <script src="/inputs.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -21,13 +22,20 @@
         <label title="Dark"><input type="radio" name="theme" value="dark" aria-label="Dark"><svg viewBox="0 0 16 16"><path d="M13.5 10A6 6 0 0 1 6 2.5a6 6 0 1 0 7.5 7.5z" fill="currentColor"/></svg></label>
       </div>
     </div>
+    <div id="side" role="radiogroup" aria-label="Side">
+      <label title="The selected run's deck, as Lantern was started with --deck"><input type="radio" name="side" value="inputs">Inputs</label>
+      <label title="The results of the selected runs"><input type="radio" name="side" value="outputs">Outputs</label>
+    </div>
     <div id="plots"></div>
+    <div id="tree" hidden></div>
   </nav>
   <div class="gutter" data-column="nav" title="Drag to resize"></div>
   <main>
     <p id="offline" hidden>Lantern is not running; start it again and this page picks it up</p>
     <p id="empty" class="empty">Drop Navigate results files here, or add them on the right.</p>
-    <div id="toolbar" hidden><h2 id="title"></h2><select id="view" hidden></select><select id="panel" hidden></select></div>
+    <p id="pick" class="empty" hidden>Unfold the tree on the left and click an input: a calculator draws its table, an expression its value, a number shows its value.</p>
+    <div id="notes" hidden></div>
+    <div id="toolbar" hidden><h2 id="title"></h2><select id="view" hidden></select><select id="panel" hidden></select><small id="note"></small></div>
     <div id="figure"></div>
     <p id="message"></p>
   </main>
