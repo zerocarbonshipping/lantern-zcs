@@ -1,0 +1,429 @@
+"""
+Read a run's deck with Navigate's parser, as a tree the page unfolds one row at a time.
+
+The tree starts at the node types nothing references, Navigate's root types. A node unfolds into a row per attribute
+its deck sets and a row per command it uses. A row unfolds into what its value holds: the attributes of the node it
+references, the items of a list, the calculators of an expression or the entries of a command. A calculator is a leaf:
+the page plots it.
+
+Nodes are shared across a deck, so an id names what a row shows, not where it sits in the tree: a node is its type and
+name, `Vessel:feeder_oil`, an attribute that and its deck name, `Vessel:feeder_oil/PropulsionLoad`, and an item the
+attribute's id and its position, `Fleet:feeders/Vessels/0`.
+
+Navigate is imported on the first deck read, never before, so the output side works without it installed. The deck is
+read as it is on disk now, which the run may predate.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from enum import Enum
+from functools import cache
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+# the node types nothing references, as Navigate's parser prunes from them (navigate.parser._prune.ROOT_TYPES)
+ROOT_TYPES = ("Emission", "Fleet", "Fuel", "Levy", "Producer", "Regulation")
+CALCULATORS = frozenset({"Curve", "Forecast", "Surface", "Timetable", "Variable"})
+_PREVIEW = 80  # characters of a value its row shows
+
+# Navigate ships no type information: its nodes and values are Any here
+type _Node = Any
+
+
+class InputsError(Exception):
+    """A deck that cannot be shown: Navigate missing, the deck unreadable, or an id not in it."""
+
+
+class Row(TypedDict):
+    """
+    A row of the input tree, as the page gets it.
+
+    The page asks children() and leaf() of its id. kind is type, node, reference, calculator, list, expression,
+    command, entries, number, flag, choice or text; node_type is the type of the node a row shows or references.
+    """
+
+    id: str
+    label: str
+    kind: str
+    node_type: str | None
+    preview: str | None
+    expandable: bool
+    plottable: bool
+
+
+class _Navigate(NamedTuple):
+    """The parts of Navigate this module uses, imported once."""
+
+    parser: Any
+    node: Any
+    scalar: Any
+    expression: Any
+    error: Any
+    dates_to_years: Any
+
+
+@cache
+def _navigate() -> _Navigate:
+    """Import Navigate; the error says what is missing."""
+    try:
+        from navigate.core.expression import Expression
+        from navigate.core.node import Node
+        from navigate.core.scalar import Scalar
+        from navigate.exceptions import NavigateError
+        from navigate.parser.parser import Parser
+        from navigate.util.dates import dates_to_years
+    except ImportError as e:
+        raise InputsError(f"Showing inputs needs Navigate, which this Python cannot import: {e}") from e
+
+    return _Navigate(Parser, Node, Scalar, Expression, NavigateError, dates_to_years)
+
+
+class Inputs:
+    """
+    A deck read once by Navigate's parser, unfolded on demand.
+
+    The nodes are those a run of the deck builds: the parser drops every declaration no root type reaches.
+    """
+
+    def __init__(self, deck: Path, assumptions: Path | None = None, params: Mapping[str, str] | None = None) -> None:
+        """Read the deck, its library files from the assumptions folder, its %NAME% placeholders filled with params."""
+        navigate = _navigate()
+        parser = navigate.parser()
+
+        try:
+            parser.read_deck(deck, data_dir=assumptions, params=params)
+        except (OSError, navigate.error) as e:
+            raise InputsError(f"Navigate cannot read the deck '{deck}': {e}") from e
+
+        self.deck = deck
+        self.start: np.datetime64 = parser.general_nodes.model_definition.start_date
+        self._nodes: dict[str, _Node] = {}
+        self._by_type: dict[str, list[_Node]] = {}
+
+        for node in parser.nodes.all_nodes():
+            self._nodes[_node_id(node)] = node
+            self._by_type.setdefault(node.type.value, []).append(node)
+
+    def roots(self) -> list[Row]:
+        """Return the top of the tree: a row per root type, unfolding into its nodes."""
+        rows = []
+
+        for name in ROOT_TYPES:
+            count = len(self._by_type.get(name, []))
+            preview = f"{count} node" + ("" if count == 1 else "s")
+            rows.append(_row(name, name, "type", preview=preview, expandable=count > 0))
+
+        return rows
+
+    def children(self, row_id: str) -> list[Row]:
+        """Return the rows a row unfolds into; a leaf has none."""
+        if row_id in ROOT_TYPES:
+            return [_node_row(node, node.name) for node in self._by_type.get(row_id, [])]
+
+        value = self._lookup(row_id)
+
+        if _is_node(value):
+            return [] if _is_calculator(value) else _attribute_rows(value)
+
+        return [_value_row(f"{row_id}/{i}", label, item) for i, (label, item) in enumerate(_items(value))]
+
+    def leaf(self, row_id: str) -> dict[str, object]:
+        """Return what a figure of a calculator needs: its table, and the multiplier, addition and bounds Navigate applies."""
+        value = self._lookup(row_id)
+
+        if not (_is_node(value) and _is_calculator(value)):
+            raise InputsError(f"'{row_id}' is not a calculator, which a figure needs")
+
+        return _calculator_data(value, self.start)
+
+    def _lookup(self, row_id: str) -> object:
+        """Find the node or value an id names: a node, then an attribute or command of it, then items down its value."""
+        node_id, _, path = row_id.partition("/")
+        node = self._nodes.get(node_id)
+
+        if node is None:
+            raise InputsError(f"'{row_id}' is not an input of {self.deck.name}")
+
+        if not path:
+            return node
+
+        attribute, *steps = path.split("/")
+        value = _value(node, attribute)
+
+        if value is None:
+            raise InputsError(f"'{row_id}' is not an input of {self.deck.name}")
+
+        for step in steps:
+            items = _items(value)
+
+            if not (step.isdigit() and int(step) < len(items)):
+                raise InputsError(f"'{row_id}' is not an input of {self.deck.name}")
+
+            value = items[int(step)][1]
+
+        return value
+
+
+# --- the rows of a node ------------------------------------------------------------------------------------------------
+
+
+def _attribute_rows(node: _Node) -> list[Row]:
+    """List a row per attribute the deck sets, in the order Navigate declares them, then a row per command it uses."""
+    rows = []
+
+    for attribute in node.deck_attributes:
+        value = getattr(node, _snake(attribute), None)
+
+        if value is not None:
+            rows.append(_value_row(f"{_node_id(node)}/{attribute}", attribute, value))
+
+    for command in node.deck_commands:
+        name = _command_attribute(node, command)
+        value = getattr(node, name) if name else None
+
+        # a command the deck does not use leaves its dictionary empty, or holding None
+        if value and _items(value):
+            rows.append(_value_row(f"{_node_id(node)}/{command}", command, value, kind="command"))
+
+    return rows
+
+
+def _value(node: _Node, attribute: str) -> object:
+    """Return the value of a node's attribute or command, by its deck name; None if the node has no such one."""
+    if attribute in node.deck_attributes:
+        return getattr(node, _snake(attribute), None)
+
+    if attribute in node.deck_commands:
+        name = _command_attribute(node, attribute)
+        return getattr(node, name) if name else None
+
+    return None
+
+
+def _snake(name: str) -> str:
+    """PropulsionLoad -> propulsion_load: where a node keeps a deck attribute, by Navigate's naming."""
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def _command_attribute(node: _Node, command: str) -> str | None:
+    """
+    Where a node keeps what a command sets: set_allow_vessel -> allow_vessels.
+
+    Navigate does not say; its naming does: the name without set_, with one of its words made plural.
+    """
+    words = command.removeprefix("set_").split("_")
+
+    def plural(word: str) -> str:
+        return word[:-1] + "ies" if word.endswith("y") else word + "s"
+
+    candidates = ["_".join(words)] + ["_".join([*words[:i], plural(words[i]), *words[i + 1 :]]) for i in range(len(words))]
+
+    return next((name for name in candidates if hasattr(node, name)), None)
+
+
+# --- a value as a row --------------------------------------------------------------------------------------------------
+
+
+def _row(
+    row_id: str,
+    label: str,
+    kind: str,
+    node_type: str | None = None,
+    preview: str | None = None,
+    expandable: bool = False,
+    plottable: bool = False,
+) -> Row:
+    return Row(
+        id=row_id,
+        label=label,
+        kind=kind,
+        node_type=node_type,
+        preview=preview,
+        expandable=expandable,
+        plottable=plottable,
+    )
+
+
+def _node_row(node: _Node, label: str, row_id: str | None = None, kind: str = "node") -> Row:
+    """Make the row of a node: a calculator plots, any other node unfolds; the preview names it where the label does not."""
+    calculator = _is_calculator(node)
+    preview = None if label == node.name else node.name
+
+    return _row(
+        row_id or _node_id(node),
+        label,
+        kind,
+        node_type=node.type.value,
+        preview=preview,
+        expandable=not calculator,
+        plottable=calculator,
+    )
+
+
+def _value_row(row_id: str, label: str, value: object, kind: str | None = None) -> Row:
+    """Make the row of an attribute, command or item, by what its value is."""
+    navigate = _navigate()
+
+    if _is_node(value):
+        return _node_row(value, label, row_id, kind="calculator" if _is_calculator(value) else "reference")
+
+    if isinstance(value, navigate.expression):
+        return _row(row_id, label, "expression", preview=_clip(repr(value)), expandable=bool(value.calculators))
+
+    if isinstance(value, dict | list | tuple):
+        count = len(_items(value))
+        default = "entries" if isinstance(value, dict) else "list"
+        noun = "entr" + ("y" if count == 1 else "ies") if isinstance(value, dict) else "item" + ("" if count == 1 else "s")
+        return _row(row_id, label, kind or default, preview=f"{count} {noun}", expandable=count > 0)
+
+    return _row(row_id, label, kind or _plain_kind(value), preview=_clip(_text(value)))
+
+
+def _plain_kind(value: object) -> str:
+    """Name the kind of a value that holds no node."""
+    if isinstance(value, bool):
+        return "flag"
+
+    if isinstance(value, int | float | np.number | _navigate().scalar):
+        return "number"
+
+    if isinstance(value, Enum):
+        return "choice"
+
+    return "text"
+
+
+def _items(value: object) -> list[tuple[str, object]]:
+    """List what a row of a list, an expression or a command unfolds into, labelled: an index, a node's name or a key."""
+    if isinstance(value, _navigate().expression):
+        return [(node.name, node) for node in value.calculators.values()]
+
+    if isinstance(value, dict):
+        # Navigate seeds a command's dictionary with an entry per key, None until the deck sets it
+        return [(_text(key), item) for key, item in value.items() if item is not None]
+
+    if isinstance(value, list | tuple):
+        return [(item.name if _is_node(item) else str(i + 1), item) for i, item in enumerate(value)]
+
+    return []
+
+
+def _text(value: object) -> str:
+    """Spell a value as its row shows it: a number short, a choice by name, a pair of keys joined, a node by name."""
+    if isinstance(value, _navigate().scalar):
+        value = value.get()
+
+    if isinstance(value, bool):
+        return str(value).upper()
+
+    if isinstance(value, int | float | np.number):
+        return f"{float(value):g}"
+
+    if isinstance(value, Enum):
+        return value.name
+
+    if isinstance(value, tuple):
+        return " / ".join(_text(part) for part in value)
+
+    if _is_node(value):
+        node: _Node = value
+        return str(node.name)
+
+    return str(value)
+
+
+def _clip(text: str) -> str:
+    return text if len(text) <= _PREVIEW else text[: _PREVIEW - 1] + "…"
+
+
+def _is_node(value: object) -> bool:
+    return isinstance(value, _navigate().node)
+
+
+def _is_calculator(node: _Node) -> bool:
+    return node.type.value in CALCULATORS
+
+
+def _node_id(node: _Node) -> str:
+    return f"{node.type.value}:{node.name}"
+
+
+# --- a calculator as data for a figure ---------------------------------------------------------------------------------
+
+
+def _calculator_data(node: _Node, start: np.datetime64) -> dict[str, object]:
+    """
+    Collect a calculator's table, as the deck writes it where Navigate keeps it public, with what Navigate applies to it.
+
+    A Forecast's or Timetable's x counts years from the deck's start date and comes with the dates it stands for. A
+    Surface's or Timetable's values are private to Navigate: z_applied is the table read through the calculator, the
+    multiplier, addition and bounds applied.
+    """
+    kind = node.type.value
+    data: dict[str, object] = {
+        "id": _node_id(node),
+        "node_type": kind,
+        "name": node.name,
+        "multiplier": _number(node.multiplier),
+        "addition": _number(node.addition),
+        "bounds": [_number(node.lower_bound), _number(node.upper_bound)],
+    }
+
+    if kind == "Variable":
+        data |= {"value": _number(node.value), "applied": _number(node.get())}
+
+    elif kind in {"Curve", "Forecast"}:
+        data |= {"x": _numbers(node.x), "y": _numbers(node.y)}
+
+    elif kind in {"Surface", "Timetable"}:
+        z = [_numbers(node.get(node.x, y)) for y in node.y]
+        data |= {"x": _numbers(node.x), "y": _numbers(node.y), "z_applied": z}
+
+    if kind in {"Forecast", "Timetable"}:
+        data["dates"] = _dates(node.x, start)
+
+    return data
+
+
+def _number(value: object) -> float | str | None:
+    """Turn a value into a number for JSON: a finite float, None for an infinite one, or the text of an expression."""
+    if isinstance(value, _navigate().scalar):
+        value = value.get()
+
+    if isinstance(value, int | float | np.number):
+        return float(value) if math.isfinite(value) else None
+
+    return None if value is None else repr(value)
+
+
+def _numbers(values: object) -> list[float | None]:
+    return [float(v) if math.isfinite(v) else None for v in np.asarray(values, dtype=float).ravel()]
+
+
+def _dates(years: object, start: np.datetime64) -> list[str]:
+    """
+    Turn years since the start date back into dates.
+
+    The inverse of Navigate's dates_to_years: each calendar year counts as one year, leap or not, so 1 January is always
+    a whole number of years from 1 January.
+    """
+    start_year = start.astype("datetime64[Y]")
+    origin = start_year.astype("datetime64[D]")
+    offset = float(_navigate().dates_to_years(np.array([start], dtype="datetime64[D]"), origin)[0])
+    dates = []
+
+    for value in np.asarray(years, dtype=float).ravel():
+        total = value + offset
+        whole = math.floor(total + 1e-9)
+        year = (start_year + np.timedelta64(whole, "Y")).astype("datetime64[D]")
+        length = ((start_year + np.timedelta64(whole + 1, "Y")).astype("datetime64[D]") - year).astype(int)
+        dates.append(str(year + np.timedelta64(round((total - whole) * int(length)), "D")))
+
+    return dates
