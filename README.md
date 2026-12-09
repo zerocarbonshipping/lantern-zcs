@@ -24,6 +24,7 @@ pip install lantern-zcs
 
 ```bash
 lantern my_run.parquet          # opens the viewer on that run
+lantern my_run.parquet --deck my_deck.nav  # and shows the run's inputs too
 lantern study/                  # every .parquet below study/
 lantern --data my_run.parquet   # write every row of the run as data.csv
 lantern --list my_run.parquet   # print the runs and ids of the plots with data
@@ -43,6 +44,8 @@ lantern my_run.parquet \
 | `PATH ...` | results files, or folders; a folder loads every `.parquet` file in it and below, named by its path in the folder, but a Horizon archive; files of one name get the nearest folder their paths differ in before it, such as `section1/x` |
 | `--plot ID[RUN,...][PANEL]` | no viewer: write a plot as an interactive HTML page, see [Writing plots](#writing-plots) |
 | `--scale FACTOR` | with `--plot`: draw the text, margins and panel height of each page at `FACTOR` times their size, such as `0.8` for a small frame |
+| `--deck DECK` | the deck (`.nav`) the runs were made from: the viewer shows a run's inputs too, see [Showing a run's inputs](#showing-a-runs-inputs) |
+| `--assumptions DIR` | with `--deck`: the assumptions folder the deck's library files come from, as Navigate's `-d`; `ASSUMPTIONS_DATA_DIR` by default |
 | `--list` | no viewer: print the loaded runs and the id, section, title and panels of every plot with data, for `--plot` |
 | `--data` | no viewer: write every row of the files, with a `run` column, as `data.csv` in the current folder |
 | `--init` | no viewer: write the `plots.yaml` Lantern ships with into the current folder, to edit; one already there is kept, with an error |
@@ -76,6 +79,33 @@ File names use a run's name within its file, `nzf_main`, or its full id with
 an error; a plot without data is skipped, and Lantern says which. The pages
 load plotly.js from the internet. Quote the bracket forms in shells that expand
 `[]`, such as zsh.
+
+### Showing a run's inputs
+
+A prototype. With `--deck`, `Inputs | Outputs` above the sidebar switches the
+viewer to the selected run's inputs: its deck, read by Navigate's own parser
+with the run's placeholder values, as a tree that starts at Navigate's root
+types (Emission, Fleet, Fuel, Levy, Producer, Regulation) and unfolds one row
+at a time, so a full scenario stays quick. A node unfolds into the attributes
+and commands its deck sets, a reference into the node it names, a list into its
+items and an expression into its calculators.
+
+A click draws the input, with the toolbar and modebar of an output plot: a
+Curve as y against x, a Forecast over time, a Surface or Timetable as a heatmap
+of its values as Navigate reads them, a number as its value, an expression as
+its value at each time step of the run (or its one value) with its text, and a
+table view of any input. The page's address names the input drawn, so it can be linked.
+
+```bash
+lantern my_run.parquet --deck path/to/my_deck.nav --assumptions path/to/navigate-zcs/assumptions
+```
+
+The input side needs Navigate installed in Lantern's Python; the output side
+does not. The deck is read as it is on disk now, which the run may predate:
+the page says when the run was made and by which Navigate, where another, and warns of the
+files the deck read that were written since and of a deck of another name than
+the run's. It shows one run at a time; several runs or a Horizon study's runs
+get a message.
 
 ## Configuration
 
