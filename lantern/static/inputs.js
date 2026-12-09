@@ -87,7 +87,7 @@ function rowList(rows) {
   return list;
 }
 
-// a row unfolds when it holds more rows, and draws its input when it is a leaf
+// a row unfolds when it holds more rows, and draws its input when it is a leaf or an expression
 function rowItem(row) {
   const item = document.createElement("li");
   const line = Object.assign(document.createElement("div"), { className: "row" });
@@ -118,8 +118,9 @@ function rowItem(row) {
     toggle.textContent = children.hidden ? "▸" : "▾";
   };
 
+  // an expression does both: its arrow unfolds its calculators, its name draws its value
   toggle.onclick = () => row.expandable && unfold();
-  label.onclick = () => (row.expandable ? unfold() : showInput(row.id));
+  label.onclick = () => (row.expandable && !row.plottable ? unfold() : showInput(row.id));
   line.append(toggle, label);
   item.append(line);
   return item;

@@ -117,6 +117,50 @@ def test_the_csv_of_a_forecast() -> None:
     assert name == "TradeGrowth of Fleet fleet_a Forecast fc_trade_growth.csv"
 
 
+CAPEX = Row(
+    id="Vessel:mainline_oil/Capex",
+    label="Capex",
+    kind="expression",
+    node_type=None,
+    preview='Forecast("a") + Forecast("b")',
+    expandable=True,
+    plottable=True,
+)
+TEXT = 'Forecast("a") + Forecast("b")'
+
+
+def test_an_expression_over_time_is_its_value_at_each_time_step() -> None:
+    leaf = {"node_type": "Expression", "text": TEXT, "x": [1.0, 2.0], "y": [3.0, 4.0], "dates": ["2026-01-01", "2027-01-01"]}
+    figure = input_figures.build(CAPEX, leaf, STYLE)
+    csv, name = input_figures.table(CAPEX, leaf)
+
+    assert (figure.data[0].type, list(figure.data[0].x), figure.data[0].line.shape) == (
+        "scatter",
+        ["2026-01-01", "2027-01-01"],
+        "hv",
+    )
+    assert figure.layout.meta["title"] == "Capex of Vessel mainline_oil"
+    assert figure.layout.meta["note"] == f"<{TEXT}>, at each time step of the run"
+    assert (csv, name) == ("Date,Capex\n2026-01-01,3.0\n2027-01-01,4.0\n", "Capex of Vessel mainline_oil.csv")
+
+
+def test_an_expression_of_one_value_shows_it_and_its_text() -> None:
+    leaf = {"node_type": "Expression", "text": "0.05 * 2", "value": 0.1}
+    figure = input_figures.build(CAPEX, leaf, STYLE)
+    table = input_figures.build(CAPEX, leaf, STYLE, "table").data[0]
+
+    assert (figure.data[0].type, figure.data[0].value) == ("indicator", 0.1)
+    assert [list(column) for column in table.cells["values"]] == [["0.05 * 2"], [0.1]]
+
+
+def test_an_expression_lantern_does_not_evaluate_is_its_text() -> None:
+    leaf = {"node_type": "Expression", "text": 'Curve("c") * 2'}
+    figure = input_figures.build(CAPEX, leaf, STYLE, "figure")
+
+    assert input_figures.views(CAPEX, leaf) == [["table", "Table"]]
+    assert (figure.data[0].type, figure.layout.meta["note"]) == ("table", '<Curve("c") * 2>, not evaluated here')
+
+
 @pytest.mark.parametrize(
     ("input_row", "title"),
     [

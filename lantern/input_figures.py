@@ -2,10 +2,10 @@
 Draw an input of a run's deck: a calculator's table as a figure or a table, any other input's value.
 
 A Curve is y against x, a Forecast y against time, a Surface or a Timetable a heatmap, a Variable or a number its value,
-and every input has a table view. A calculator is a bare table, so the axis of its values is named after the attribute
-holding it. The figure shows the table as the deck writes it where Navigate keeps it public, and says what Navigate
-applies on top: a Surface's or Timetable's values are read through the calculator, its multiplier, addition and bounds
-applied.
+an expression its value over the run's time steps or its one value, and every input has a table view. A calculator is a
+bare table, so the axis of its values is named after the attribute holding it. The figure shows the table as the deck
+writes it where Navigate keeps it public, and says what Navigate applies on top: a Surface's or Timetable's values are
+read through the calculator, its multiplier, addition and bounds applied.
 """
 
 from __future__ import annotations
@@ -28,16 +28,21 @@ _LOW = "#f2f2f2"  # the low end of a heatmap's scale, the theme's colour its hig
 type Leaf = dict[str, object]
 
 
-def views(row: Row) -> list[list[str]]:
-    """List the views of an input, [value, title]: a figure and a table of a calculator or a number, else a table."""
-    drawn = row["plottable"] or row["kind"] == "number"
+def views(row: Row, leaf: Leaf | None = None) -> list[list[str]]:
+    """
+    List the views of an input, [value, title]: a figure and a table of what has a value to draw, else a table.
+
+    A calculator, a number and an expression Navigate evaluated have one.
+    """
+    unevaluated = leaf is not None and leaf["node_type"] == "Expression" and not {"value", "y"} & leaf.keys()
+    drawn = (row["plottable"] and not unevaluated) or row["kind"] == "number"
 
     return [[value, title] for value, title in VIEWS.items() if drawn or value == "table"]
 
 
 def build(row: Row, leaf: Leaf | None, style: Style, view: str | None = None) -> go.Figure:
-    """Draw an input in a view, its first by default; leaf is a calculator's data, None for any other input."""
-    available = views(row)
+    """Draw an input in a view, its first by default; leaf is a calculator's or expression's data, else None."""
+    available = views(row, leaf)
     view = view if view in {value for value, _ in available} else available[0][0]
     color = style.palette[0] if style.palette else "#1f5c7a"
 
@@ -78,7 +83,8 @@ def table(row: Row, leaf: Leaf | None) -> tuple[str, str]:
 def title(row: Row, leaf: Leaf | None) -> str:
     """Name an input: its attribute or item and the node holding it, and the calculator it references."""
     holder = row["id"].split("/", 1)[0].replace(":", " ") if "/" in row["id"] else None
-    referenced = f"{leaf['node_type']} {leaf['name']}" if leaf is not None else None
+    calculator = leaf is not None and leaf["node_type"] != "Expression"
+    referenced = f"{leaf['node_type']} {leaf['name']}" if leaf is not None and calculator else None
 
     if "/" not in row["id"]:
         return referenced or (f"{row['node_type']} {row['label']}" if row["node_type"] else row["label"])
@@ -91,6 +97,17 @@ def _calculator(leaf: Leaf, label: str, color: str) -> go.Figure:
 
     if kind == "Variable":
         return go.Figure(go.Indicator(mode="number", value=leaf["applied"]))
+
+    if kind == "Expression":
+        if "value" in leaf:
+            return go.Figure(go.Indicator(mode="number", value=leaf["value"]))
+
+        # its value at each time step of the run, which holds until the next
+        figure = go.Figure(go.Scatter(x=leaf["dates"], y=leaf["y"], mode="lines+markers", line_color=color))
+        figure.update_traces(line_shape="hv")
+        figure.update_yaxes(title_text=label)
+
+        return figure
 
     if kind in {"Curve", "Forecast"}:
         shape = _LINE_SHAPES.get(str(leaf.get("interpolate")), "linear")
@@ -127,6 +144,12 @@ def _table(row: Row, leaf: Leaf | None) -> tuple[list[str], list[list[object]]]:
     if kind == "Variable":
         return ["Value as written", "Value applied"], [[leaf["value"]], [leaf["applied"]]]
 
+    if kind == "Expression":
+        if "y" in leaf:
+            return ["Date", row["label"]], [_list(leaf["dates"]), _list(leaf["y"])]
+
+        return ["Expression", "Value"], [[leaf["text"]], [leaf.get("value", "")]]
+
     if kind in {"Curve", "Forecast"}:
         x = leaf["dates"] if kind == "Forecast" else leaf["x"]
         return ["Date" if kind == "Forecast" else "x", row["label"]], [_list(x), _list(leaf["y"])]
@@ -138,9 +161,17 @@ def _table(row: Row, leaf: Leaf | None) -> tuple[list[str], list[list[object]]]:
 
 
 def _note(leaf: Leaf | None) -> str | None:
-    """Say what Navigate applies on top of the table shown, where it is not plain."""
+    """Say what Navigate applies on top of the table shown, where it is not plain, and an expression's text."""
     if leaf is None:
         return None
+
+    if leaf["node_type"] == "Expression":
+        text = f"<{leaf['text']}>"
+
+        if "y" in leaf:
+            return f"{text}, at each time step of the run"
+
+        return text if "value" in leaf else f"{text}, not evaluated here"
 
     if "z_applied" in leaf:
         return "Values read through the calculator: its multiplier, addition and bounds applied"

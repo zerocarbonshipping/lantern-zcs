@@ -128,6 +128,29 @@ def test_an_expression_unfolds_into_its_calculators(example: Inputs) -> None:
     ]
 
 
+def test_an_expression_over_forecasts_is_its_value_at_each_time_step_of_the_run(example: Inputs) -> None:
+    from navigate.util.dates import dates_to_years
+
+    capex = _row(example.children("Vessel:mainline_oil"), "Capex")
+    leaf = example.leaf(capex["id"])
+    expression: Any = example._lookup(capex["id"])
+
+    assert capex["plottable"]
+    assert capex["expandable"]
+    assert leaf["text"] == repr(expression)
+    assert leaf["dates"] == [str(date) for date in example.dates]
+    assert leaf["y"] == list(expression.get(dates_to_years(example.dates, example.start)))
+
+
+def test_an_expression_of_no_forecast_is_one_value(coverage: Inputs) -> None:
+    """attribute_coverage's JumpStart = <0.05 * 2>, of no calculator."""
+    jump = next(r for node_id in coverage._nodes for r in coverage.children(node_id) if r["label"] == "JumpStart")
+    leaf = coverage.leaf(jump["id"])
+
+    assert (jump["kind"], jump["expandable"], jump["plottable"]) == ("expression", False, True)
+    assert (leaf["text"], leaf["value"]) == ("0.05 * 2", 0.1)
+
+
 @pytest.mark.parametrize("deck", ["coverage", "example"])
 def test_every_node_is_reached_from_the_roots(deck: str, request: pytest.FixtureRequest) -> None:
     """
@@ -263,7 +286,7 @@ def test_an_id_not_in_the_deck_is_an_inputs_error(coverage: Inputs, row_id: str)
 
 
 def test_a_leaf_of_a_node_that_is_no_calculator_is_an_inputs_error(coverage: Inputs) -> None:
-    with pytest.raises(InputsError, match="is not a calculator"):
+    with pytest.raises(InputsError, match="is neither a calculator nor an expression"):
         coverage.leaf("Fleet:fleet_a")
 
 

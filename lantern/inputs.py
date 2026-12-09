@@ -116,6 +116,8 @@ class Inputs:
         self.deck = deck
         self.files = {path: path.stat().st_mtime for path in dict.fromkeys([deck, *read.files]) if path.is_file()}
         self.start: np.datetime64 = parser.general_nodes.model_definition.start_date
+        # the dates a run of the deck steps through, at which an expression over time is evaluated
+        self.dates: np.ndarray = np.asarray(parser.dates, dtype="datetime64[D]")
         self._nodes: dict[str, _Node] = {}
         self._by_type: dict[str, list[_Node]] = {}
 
@@ -159,11 +161,19 @@ class Inputs:
         return _value_row(row_id, label, value, kind="command" if row_id.rsplit("/", 1)[-1].startswith("set_") else None)
 
     def leaf(self, row_id: str) -> dict[str, object]:
-        """Return what a figure of a calculator needs: its table, and the multiplier, addition and bounds Navigate applies."""
+        """
+        Return what a figure of a calculator or an expression needs.
+
+        A calculator's is its table, with the multiplier, addition and bounds Navigate applies; an expression's its text
+        and value.
+        """
         value = self._lookup(row_id)
 
+        if isinstance(value, _navigate().expression):
+            return _expression_data(row_id, value, self.start, self.dates)
+
         if not (_is_node(value) and _is_calculator(value)):
-            raise InputsError(f"'{row_id}' is not a calculator, which a figure needs")
+            raise InputsError(f"'{row_id}' is neither a calculator nor an expression, which a figure needs")
 
         return _calculator_data(value, self.start)
 
@@ -348,7 +358,9 @@ def _value_row(row_id: str, label: str, value: object, kind: str | None = None) 
         return _node_row(value, label, row_id, kind="calculator" if _is_calculator(value) else "reference")
 
     if isinstance(value, navigate.expression):
-        return _row(row_id, label, "expression", preview=_clip(repr(value)), expandable=bool(value.calculators))
+        # it draws its value, and unfolds into its calculators
+        preview = _clip(repr(value))
+        return _row(row_id, label, "expression", preview=preview, expandable=bool(value.calculators), plottable=True)
 
     if isinstance(value, dict | list | tuple):
         count = len(_items(value))
@@ -464,6 +476,32 @@ def _calculator_data(node: _Node, start: np.datetime64) -> dict[str, object]:
 
     if kind in {"Forecast", "Timetable"}:
         data["dates"] = _dates(node.x, start)
+
+    return data
+
+
+def _expression_data(row_id: str, expression: Any, start: np.datetime64, dates: np.ndarray) -> dict[str, object]:
+    """
+    Collect an expression's text and its value as Navigate evaluates it.
+
+    One over Forecasts is evaluated at each date a run of the deck steps through, its x the years since the start date
+    as a Forecast's; one over Variables only, or no calculator, is one value. One over any other calculator, whose x is
+    not time, gets no value here, nor one Navigate refuses to evaluate.
+    """
+    navigate = _navigate()
+    kinds = {node.type.value for node in expression.calculators.values()}
+    data: dict[str, object] = {"id": row_id, "node_type": "Expression", "text": repr(expression)}
+
+    try:
+        if kinds <= {"Variable"}:
+            data["value"] = _number(expression.get())
+
+        elif kinds <= {"Forecast", "Variable"}:
+            years = navigate.dates_to_years(dates, start)
+            data |= {"x": _numbers(years), "y": _numbers(expression.get(years)), "dates": [str(d) for d in dates]}
+
+    except (navigate.error, ValueError):
+        pass
 
     return data
 
