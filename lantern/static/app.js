@@ -240,7 +240,7 @@ const themeRadio = $("theme").querySelector(`input[value="${document.documentEle
 (themeRadio || $("theme").querySelector('input[value="system"]')).checked = true;
 $("theme").onchange = (e) => setTheme(e.target.value);
 systemDark.onchange = () => setTheme($("theme").querySelector(":checked").value);
-$("view").onchange = (e) => (side === "inputs" ? showInput(currentInput, e.target.value) : show(current, e.target.value));
+$("view").onchange = (e) => (side === "inputs" ? redrawInput(e.target.value) : show(current, e.target.value));
 $("panel").onchange = (e) => show(current, $("view").value, e.target.value || null);
 window.onkeydown = (e) => { if (e.key === "Escape" && $("panel").value) show(current, $("view").value); };
 $("refresh").onclick = async (e) => {

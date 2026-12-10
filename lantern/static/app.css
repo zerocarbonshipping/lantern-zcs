@@ -158,7 +158,8 @@ main {
 
 #toolbar {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap; /* a long note, such as of inputs compared, takes a line of its own */
+  gap: 4px 12px;
   align-items: center;
   margin-bottom: 8px;
 }
@@ -368,6 +369,11 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* an input compared, marked in its line's colour */
+#tree button.label.colored {
+  box-shadow: inset 3px 0 var(--color);
 }
 
 #tree small {

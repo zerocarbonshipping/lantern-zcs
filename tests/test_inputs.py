@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -256,9 +257,16 @@ def test_a_two_dimensional_leaf_has_a_value_per_point_of_its_grid(coverage: Inpu
     for leaf in surface, timetable:
         assert isinstance(leaf["x"], list)
         assert isinstance(leaf["y"], list)
-        assert [len(row) for row in leaf["z_applied"]] == [len(leaf["x"])] * len(leaf["y"])  # type: ignore[attr-defined]
+        assert [len(row) for row in leaf["z"]] == [len(leaf["x"])] * len(leaf["y"])  # type: ignore[typeddict-item]
     assert timetable["dates"] == ["2025-01-01", "2030-01-01", "2035-01-01"]
     assert timetable["bounds"] == [0.0, None]
+
+
+def test_a_number_is_drawn_from_its_value(coverage: Inputs) -> None:
+    row = coverage.row("Vessel:vessel_oil/LeadTime")
+
+    assert (row["kind"], row["preview"], row["plottable"]) == ("number", "2", True)
+    assert coverage.leaf(row["id"]) == {"id": row["id"], "node_type": None, "shape": "value", "value": 2.0}
 
 
 def test_a_leaf_through_an_attribute_is_the_calculator_it_references(example: Inputs) -> None:
@@ -286,7 +294,7 @@ def test_an_id_not_in_the_deck_is_an_inputs_error(coverage: Inputs, row_id: str)
 
 
 def test_a_leaf_of_a_node_that_is_no_calculator_is_an_inputs_error(coverage: Inputs) -> None:
-    with pytest.raises(InputsError, match="is neither a calculator nor an expression"):
+    with pytest.raises(InputsError, match="is neither a calculator, an expression nor a number"):
         coverage.leaf("Fleet:fleet_a")
 
 
@@ -362,13 +370,27 @@ def test_files_written_after_the_run_are_a_warning(single: Path, tmp_path: Path)
 
 
 def test_a_figure_and_a_table_of_an_input(session: Session) -> None:
-    figure = json.loads(session.input_figure(["attribute_coverage"], "Forecast:fc_trade_growth", None))
-    table = json.loads(session.input_figure(["attribute_coverage"], "Forecast:fc_trade_growth", "table"))
-    csv, name = session.input_table(["attribute_coverage"], "Vessel:vessel_oil/PropulsionLoad")
+    figure = json.loads(session.input_figure(["attribute_coverage"], ["Forecast:fc_trade_growth"], None))
+    table = json.loads(session.input_figure(["attribute_coverage"], ["Forecast:fc_trade_growth"], "table"))
+    csv, name = session.input_table(["attribute_coverage"], ["Vessel:vessel_oil/PropulsionLoad"])
 
     assert (figure["data"][0]["type"], figure["data"][0]["x"]) == ("scatter", ["2025-01-01", "2030-01-01", "2035-01-01"])
     assert table["data"][0]["type"] == "table"
     assert (csv, name) == ("Input,Value\nPropulsionLoad,10\n", "PropulsionLoad of Vessel vessel_oil.csv")
+
+
+def test_inputs_of_the_run_compared(session: Session) -> None:
+    """attribute_coverage's TradeGrowth is a Forecast on fleet_a and a number on fleet_b: a line at it over time."""
+    ids = ["Fleet:fleet_a/TradeGrowth", "Fleet:fleet_b/TradeGrowth", "Fleet:fleet_a/TradeGrowth"]
+    figure = json.loads(session.input_figure(["attribute_coverage"], ids, None))
+    csv, name = session.input_table(["attribute_coverage"], ids)
+
+    assert [(trace["name"], trace["mode"]) for trace in figure["data"]] == [
+        ("Fleet fleet_a", "lines+markers"),
+        ("Fleet fleet_b", "lines"),
+    ]
+    assert csv.splitlines()[:2] == ["Date,Fleet fleet_a,Fleet fleet_b", "2025-01-01,0.03,0.03"]
+    assert name == "TradeGrowth of Fleet fleet_a vs Fleet fleet_b.csv"
 
 
 def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
@@ -386,6 +408,11 @@ def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
         roots = get("?run=attribute_coverage")["roots"]
         fleets = get("/children?run=attribute_coverage&id=Fleet")
         figure = get(f"/figure?run=attribute_coverage&id={quote('Vessel:vessel_oil/PropulsionLoad')}")
+        trade_growth = f"id={quote('Fleet:fleet_a/TradeGrowth')}"
+        compared = get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_b/TradeGrowth')}")
+
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Surface:surface_load')}")
     finally:
         server.shutdown()
         server.server_close()
@@ -393,3 +420,6 @@ def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
     assert len(roots) == len(ROOT_TYPES)
     assert [row["id"] for row in fleets] == ["Fleet:fleet_a", "Fleet:fleet_b"]
     assert figure["data"][0]["type"] == "indicator"
+    assert len(compared["data"]) == 2
+    assert refused.value.code == 400
+    assert json.loads(refused.value.read())["error"].startswith("A Surface or a Timetable is drawn alone")

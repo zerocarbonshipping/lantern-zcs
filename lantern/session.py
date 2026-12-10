@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     import plotly.graph_objects as go
 
+    from lantern.input_figures import Input
     from lantern.inputs import Row
     from lantern.results import Results
 
@@ -201,40 +202,37 @@ class Session:
     def inputs(self, runs: list[str]) -> dict[str, object]:
         """Return the top of the input tree of the one selected run and notes on how its deck was read, or why there is none."""
         try:
-            deck, notes = self._deck(runs)
+            file = self._run(runs)
+            deck = self._deck(runs)
         except InputsError as e:
             return {"message": str(e), "notes": [], "roots": []}
 
-        return {"message": None, "notes": notes, "roots": deck.roots()}
+        assert self.deck is not None  # as _run checked
+        return {"message": None, "notes": _notes(self.deck, deck, file.provenance), "roots": deck.roots()}
 
     def input_children(self, runs: list[str], row_id: str) -> list[Row]:
         """Return the rows an input of the run unfolds into."""
-        return self._deck(runs)[0].children(row_id)
+        return self._deck(runs).children(row_id)
 
-    def input_figure(self, runs: list[str], row_id: str, view: str | None) -> str:
-        """Draw an input of the run as Plotly JSON, in a view: a figure or a table."""
-        deck = self._deck(runs)[0]
-        row = deck.row(row_id)
-        figure: str = input_figures.build(
-            row, deck.leaf(row_id) if row["plottable"] else None, self.config.style, view
-        ).to_json()
+    def input_figure(self, runs: list[str], ids: list[str], view: str | None) -> str:
+        """Draw inputs of the run as Plotly JSON, one or several compared, in a view: a figure or a table."""
+        figure: str = input_figures.build(self._inputs(runs, ids), self.config.style, view).to_json()
 
         return figure
 
-    def input_table(self, runs: list[str], row_id: str) -> tuple[str, str]:
-        """Return the table view of an input of the run as CSV, with a file name."""
-        deck = self._deck(runs)[0]
-        row = deck.row(row_id)
+    def input_table(self, runs: list[str], ids: list[str]) -> tuple[str, str]:
+        """Return the table view of inputs of the run as CSV, with a file name."""
+        return input_figures.table(self._inputs(runs, ids))
 
-        return input_figures.table(row, deck.leaf(row_id) if row["plottable"] else None)
+    def _inputs(self, runs: list[str], ids: list[str]) -> list[Input]:
+        """Find inputs of the run by id, each once, with what its figure needs if it has one."""
+        deck = self._deck(runs)
+        rows = [deck.row(row_id) for row_id in dict.fromkeys(ids)]
 
-    def _deck(self, runs: list[str]) -> tuple[Inputs, list[dict[str, object]]]:
-        """
-        Read the deck of the one selected run, once per values of its placeholders, with notes on how it was read.
+        return [(row, deck.leaf(row["id"]) if row["plottable"] else None) for row in rows]
 
-        The deck is the one Lantern was given, read as it is on disk now, which the run may predate; the notes say when
-        the run was made and warn of a deck of another name or a Navigate of another version.
-        """
+    def _run(self, runs: list[str]) -> Results:
+        """Find the file of the one selected run, if Lantern was given its deck and it is no Horizon study's."""
         if self.deck is None:
             raise InputsError("Start Lantern with --deck, the deck the runs were made from, to see a run's inputs")
 
@@ -246,36 +244,53 @@ class Session:
         if file.compiled:
             raise InputsError("The inputs of a Horizon study's runs are not shown yet")
 
-        made = file.provenance
-        params = made.get("params") or {}
+        return file
+
+    def _deck(self, runs: list[str]) -> Inputs:
+        """
+        Read the deck of the one selected run, once per values of its placeholders.
+
+        The deck is the one Lantern was given, read as it is on disk now, which the run may predate.
+        """
+        params = self._run(runs).provenance.get("params") or {}
         key = json.dumps([str(self.deck), params], sort_keys=True)
 
         if key not in self._decks:
+            assert self.deck is not None  # as _run checked
             self._decks[key] = Inputs(self.deck, self.assumptions, params)
 
-        deck = self._decks[key]
-        created = str(made.get("created", ""))[:10]
-        notes = [_note(f"Read from {self.deck} as it is on disk now" + (f"; the run was made {created}" if created else ""))]
-        written = _written_after(deck.files, made.get("created"))
+        return self._decks[key]
 
-        if written:
-            newest = max(written, key=deck.files.__getitem__)
-            date = datetime.fromtimestamp(deck.files[newest], UTC).date()
-            notes.append(
-                _note(
-                    f"{len(written)} of the {len(deck.files)} files the deck read were written after the run was made, "
-                    f"the newest {newest.name} on {date}: the run may have read other inputs than these",
-                    warning=True,
-                )
+
+def _notes(path: Path, deck: Inputs, made: dict[str, Any]) -> list[dict[str, object]]:
+    """
+    Say how a run's deck was read: from disk now, while the run was made when its metadata says.
+
+    The notes warn of files the deck read that were written after the run, of a deck of another name than the run's and
+    of a run made by another Navigate.
+    """
+    created = str(made.get("created", ""))[:10]
+    notes = [_note(f"Read from {path} as it is on disk now" + (f"; the run was made {created}" if created else ""))]
+    written = _written_after(deck.files, made.get("created"))
+
+    if written:
+        newest = max(written, key=deck.files.__getitem__)
+        date = datetime.fromtimestamp(deck.files[newest], UTC).date()
+        notes.append(
+            _note(
+                f"{len(written)} of the {len(deck.files)} files the deck read were written after the run was made, "
+                f"the newest {newest.name} on {date}: the run may have read other inputs than these",
+                warning=True,
             )
+        )
 
-        if made.get("deck") and made["deck"] != self.deck.stem:
-            notes.append(_note(f"The run was made from a deck named {made['deck']}, not {self.deck.name}", warning=True))
+    if made.get("deck") and made["deck"] != path.stem:
+        notes.append(_note(f"The run was made from a deck named {made['deck']}, not {path.name}", warning=True))
 
-        if made.get("navigate_version") not in {None, "unknown", _navigate_version()}:
-            notes.append(_note(f"The run was made by Navigate {made['navigate_version']}, read by {_navigate_version()}"))
+    if made.get("navigate_version") not in {None, "unknown", _navigate_version()}:
+        notes.append(_note(f"The run was made by Navigate {made['navigate_version']}, read by {_navigate_version()}"))
 
-        return deck, notes
+    return notes
 
 
 def _note(text: str, warning: bool = False) -> dict[str, object]:

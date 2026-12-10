@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from lantern import input_figures
 from lantern.config import load_config
-from lantern.inputs import Row
+from lantern.inputs import InputsError, Row
 
 STYLE = load_config().style
 
 
 def row(row_id: str, label: str, kind: str, node_type: str | None = None, preview: str | None = None) -> Row:
-    plottable = kind == "calculator" or (kind == "node" and node_type in {"Curve", "Forecast", "Surface", "Timetable"})
+    calculator = kind == "node" and node_type in {"Curve", "Forecast", "Surface", "Timetable"}
+    plottable = kind in {"calculator", "number"} or calculator
     return Row(id=row_id, label=label, kind=kind, node_type=node_type, preview=preview, expandable=False, plottable=plottable)
 
 
@@ -20,6 +23,7 @@ TRADE_GROWTH = row("Fleet:fleet_a/TradeGrowth", "TradeGrowth", "calculator", "Fo
 FORECAST = {
     "id": "Forecast:fc_trade_growth",
     "node_type": "Forecast",
+    "shape": "series",
     "name": "fc_trade_growth",
     "multiplier": 1.0,
     "addition": 0.0,
@@ -29,35 +33,38 @@ FORECAST = {
     "interpolate": "PREVIOUS",
     "dates": ["2025-01-01", "2030-01-01", "2035-01-01"],
 }
+LEAD_TIME = row("Vessel:vessel_oil/LeadTime", "LeadTime", "number", preview="2")
+TWO = {"id": LEAD_TIME["id"], "node_type": None, "shape": "value", "value": 2.0}
 LOAD = row("Vessel:vessel_oil/PropulsionLoad", "PropulsionLoad", "calculator", "Surface", "surface_load")
 SURFACE = {
     "id": "Surface:surface_load",
     "node_type": "Surface",
+    "shape": "grid",
     "name": "surface_load",
     "multiplier": 1.0,
     "addition": 0.0,
     "bounds": [0.0, None],
     "x": [6.5, 10.5],
     "y": [0.0, 1.0],
-    "z_applied": [[0.5, 1.6], [0.8, 2.3]],
+    "z": [[0.5, 1.6], [0.8, 2.3]],
 }
 
 
 @pytest.mark.parametrize(
-    ("input_row", "views"),
+    ("input_row", "leaf", "views"),
     [
-        (TRADE_GROWTH, ["figure", "table"]),
-        (row("Vessel:vessel_oil/LeadTime", "LeadTime", "number", preview="2"), ["figure", "table"]),
-        (row("Fleet:fleet_a/SpeedAlignment", "SpeedAlignment", "choice", preview="FLEET"), ["table"]),
+        (TRADE_GROWTH, FORECAST, ["figure", "table"]),
+        (LEAD_TIME, TWO, ["figure", "table"]),
+        (row("Fleet:fleet_a/SpeedAlignment", "SpeedAlignment", "choice", preview="FLEET"), None, ["table"]),
     ],
 )
-def test_views(input_row: Row, views: list[str]) -> None:
+def test_views(input_row: Row, leaf: Any, views: list[str]) -> None:
     """A calculator or a number is drawn and tabled; any other input is tabled."""
-    assert [value for value, _ in input_figures.views(input_row)] == views
+    assert [value for value, _ in input_figures.views([(input_row, leaf)])] == views
 
 
 def test_a_forecast_is_its_values_over_time() -> None:
-    figure = input_figures.build(TRADE_GROWTH, FORECAST, STYLE)
+    figure = input_figures.build([(TRADE_GROWTH, FORECAST)], STYLE)
     trace = figure.data[0]
 
     assert (trace.type, list(trace.x), list(trace.y)) == ("scatter", FORECAST["dates"], FORECAST["y"])
@@ -68,21 +75,21 @@ def test_a_forecast_is_its_values_over_time() -> None:
 
 
 def test_a_surface_is_a_heatmap_of_its_values_as_navigate_applies_them() -> None:
-    figure = input_figures.build(LOAD, SURFACE, STYLE)
+    figure = input_figures.build([(LOAD, SURFACE)], STYLE)
 
     assert figure.data[0].type == "heatmap"
-    assert [list(line) for line in figure.data[0].z] == SURFACE["z_applied"]
+    assert [list(line) for line in figure.data[0].z] == SURFACE["z"]
     assert figure.layout.meta["note"] == "Values read through the calculator: its multiplier, addition and bounds applied"
 
 
 def test_a_number_shows_its_value() -> None:
-    figure = input_figures.build(row("Vessel:vessel_oil/LeadTime", "LeadTime", "number", preview="2"), None, STYLE)
+    figure = input_figures.build([(LEAD_TIME, TWO)], STYLE)
 
     assert (figure.data[0].type, figure.data[0].value) == ("indicator", 2.0)
 
 
 def test_the_table_view_of_a_surface_has_a_column_per_x() -> None:
-    figure = input_figures.build(LOAD, SURFACE, STYLE, "table")
+    figure = input_figures.build([(LOAD, SURFACE)], STYLE, "table")
     table = figure.data[0]
 
     assert list(table.header["values"]) == ["y \\ x", "6.5", "10.5"]
@@ -99,7 +106,7 @@ def test_the_table_view_of_a_surface_has_a_column_per_x() -> None:
 )
 def test_the_table_of_an_input_with_no_figure_names_its_value(input_row: Row, value: str) -> None:
     """A reference to a node the deck sets nothing on is a leaf: its table names the node, by type and name."""
-    table = input_figures.build(input_row, None, STYLE).data[0]
+    table = input_figures.build([(input_row, None)], STYLE).data[0]
 
     assert [list(column) for column in table.cells["values"]] == [[input_row["label"]], [value]]
 
@@ -107,11 +114,11 @@ def test_the_table_of_an_input_with_no_figure_names_its_value(input_row: Row, va
 def test_a_view_an_input_lacks_falls_back_to_its_first() -> None:
     choice = row("Fleet:fleet_a/SpeedAlignment", "SpeedAlignment", "choice", preview="FLEET")
 
-    assert input_figures.build(choice, None, STYLE, "figure").layout.meta["view"] == "table"
+    assert input_figures.build([(choice, None)], STYLE, "figure").layout.meta["view"] == "table"
 
 
 def test_the_csv_of_a_forecast() -> None:
-    csv, name = input_figures.table(TRADE_GROWTH, FORECAST)
+    csv, name = input_figures.table([(TRADE_GROWTH, FORECAST)])
 
     assert csv == "Date,TradeGrowth\n2025-01-01,0.03\n2030-01-01,0.04\n2035-01-01,0.05\n"
     assert name == "TradeGrowth of Fleet fleet_a Forecast fc_trade_growth.csv"
@@ -130,9 +137,17 @@ TEXT = 'Forecast("a") + Forecast("b")'
 
 
 def test_an_expression_over_time_is_its_value_at_each_time_step() -> None:
-    leaf = {"node_type": "Expression", "text": TEXT, "x": [1.0, 2.0], "y": [3.0, 4.0], "dates": ["2026-01-01", "2027-01-01"]}
-    figure = input_figures.build(CAPEX, leaf, STYLE)
-    csv, name = input_figures.table(CAPEX, leaf)
+    leaf = {
+        "node_type": "Expression",
+        "shape": "series",
+        "text": TEXT,
+        "x": [1.0, 2.0],
+        "y": [3.0, 4.0],
+        "interpolate": "PREVIOUS",
+        "dates": ["2026-01-01", "2027-01-01"],
+    }
+    figure = input_figures.build([(CAPEX, leaf)], STYLE)
+    csv, name = input_figures.table([(CAPEX, leaf)])
 
     assert (figure.data[0].type, list(figure.data[0].x), figure.data[0].line.shape) == (
         "scatter",
@@ -145,19 +160,19 @@ def test_an_expression_over_time_is_its_value_at_each_time_step() -> None:
 
 
 def test_an_expression_of_one_value_shows_it_and_its_text() -> None:
-    leaf = {"node_type": "Expression", "text": "0.05 * 2", "value": 0.1}
-    figure = input_figures.build(CAPEX, leaf, STYLE)
-    table = input_figures.build(CAPEX, leaf, STYLE, "table").data[0]
+    leaf = {"node_type": "Expression", "shape": "value", "text": "0.05 * 2", "value": 0.1}
+    figure = input_figures.build([(CAPEX, leaf)], STYLE)
+    table = input_figures.build([(CAPEX, leaf)], STYLE, "table").data[0]
 
     assert (figure.data[0].type, figure.data[0].value) == ("indicator", 0.1)
     assert [list(column) for column in table.cells["values"]] == [["0.05 * 2"], [0.1]]
 
 
 def test_an_expression_lantern_does_not_evaluate_is_its_text() -> None:
-    leaf = {"node_type": "Expression", "text": 'Curve("c") * 2'}
-    figure = input_figures.build(CAPEX, leaf, STYLE, "figure")
+    leaf = {"node_type": "Expression", "shape": "text", "text": 'Curve("c") * 2'}
+    figure = input_figures.build([(CAPEX, leaf)], STYLE, "figure")
 
-    assert input_figures.views(CAPEX, leaf) == [["table", "Table"]]
+    assert input_figures.views([(CAPEX, leaf)]) == [["table", "Table"]]
     assert (figure.data[0].type, figure.layout.meta["note"]) == ("table", '<Curve("c") * 2>, not evaluated here')
 
 
@@ -170,6 +185,128 @@ def test_an_expression_lantern_does_not_evaluate_is_its_text() -> None:
     ],
 )
 def test_titles(input_row: Row, title: str) -> None:
-    leaf = {**FORECAST} if input_row["plottable"] else None
+    leaf = {**FORECAST} if input_row["kind"] == "node" else None
 
-    assert input_figures.title(input_row, leaf) == title
+    assert input_figures.title([(input_row, leaf)]) == title
+
+
+# --- inputs compared in one figure ---------------------------------------------------------------------------------------
+
+TRADE_GROWTH_B = row("Fleet:fleet_b/TradeGrowth", "TradeGrowth", "calculator", "Forecast", "fc_b")
+FORECAST_B = {
+    **FORECAST,
+    "id": "Forecast:fc_b",
+    "name": "fc_b",
+    "x": [1.0, 16.0],
+    "y": [0.01, 0.02],
+    "interpolate": "LINEAR",
+    "dates": ["2025-01-01", "2040-01-01"],
+}
+CONSTANT_B = row("Fleet:fleet_b/TradeGrowth", "TradeGrowth", "number", preview="0.03")
+THREE_PERCENT = {"id": CONSTANT_B["id"], "node_type": None, "shape": "value", "value": 0.03}
+LEAD_TIME_LNG = row("Vessel:vessel_lng/LeadTime", "LeadTime", "number", preview="3")
+THREE = {"id": LEAD_TIME_LNG["id"], "node_type": None, "shape": "value", "value": 3.0}
+CURVE_ROW = row("Vessel:vessel_oil/PropulsionLoad", "PropulsionLoad", "calculator", "Curve", "c")
+CURVE = {
+    "id": "Curve:c",
+    "node_type": "Curve",
+    "shape": "series",
+    "name": "c",
+    "multiplier": 1.0,
+    "addition": 0.0,
+    "bounds": [None, None],
+    "x": [0.0, 1.0],
+    "y": [1.0, 2.0],
+    "interpolate": "LINEAR",
+}
+CHOICE_A = row("Fleet:fleet_a/SpeedAlignment", "SpeedAlignment", "choice", preview="FLEET")
+CHOICE_B = row("Fleet:fleet_b/SpeedAlignment", "SpeedAlignment", "choice", preview="INDIVIDUAL")
+
+
+def test_values_over_time_compared_are_lines_on_one_time_axis() -> None:
+    inputs = [(TRADE_GROWTH, FORECAST), (TRADE_GROWTH_B, FORECAST_B)]
+    figure = input_figures.build(inputs, STYLE)
+    csv, name = input_figures.table(inputs)
+
+    assert [(trace.type, trace.name, trace.line.color) for trace in figure.data] == [
+        ("scatter", "Fleet fleet_a", STYLE.palette[0]),
+        ("scatter", "Fleet fleet_b", STYLE.palette[1]),
+    ]
+    assert [trace.line.shape for trace in figure.data] == ["hv", "linear"]  # each read as Navigate reads it
+    assert figure.layout.yaxis.title.text == "TradeGrowth"
+    assert figure.layout.meta["title"] == "TradeGrowth of Fleet fleet_a vs Fleet fleet_b"
+    assert figure.layout.meta["colors"] == {TRADE_GROWTH["id"]: STYLE.palette[0], TRADE_GROWTH_B["id"]: STYLE.palette[1]}
+    assert figure.layout.meta["note"] == "Fleet fleet_a and Fleet fleet_b: Navigate applies bounds 0.0 to 1.0"
+    # a date one has no point at is blank: the table shows the points as written, not read between
+    assert csv == (
+        "Date,Fleet fleet_a,Fleet fleet_b\n2025-01-01,0.03,0.01\n2030-01-01,0.04,\n2035-01-01,0.05,\n2040-01-01,,0.02\n"
+    )
+    assert name == "TradeGrowth of Fleet fleet_a vs Fleet fleet_b.csv"
+
+
+def test_a_number_compared_with_values_over_time_is_a_line_at_its_value() -> None:
+    """Navigate reads a number in place of a calculator as that value at every time."""
+    inputs = [(TRADE_GROWTH, FORECAST), (CONSTANT_B, THREE_PERCENT)]
+    constant = input_figures.build(inputs, STYLE).data[1]
+    csv, _ = input_figures.table(inputs)
+
+    assert (constant.mode, list(constant.x), list(constant.y)) == ("lines", ["2025-01-01", "2035-01-01"], [0.03, 0.03])
+    assert csv == "Date,Fleet fleet_a,Fleet fleet_b\n2025-01-01,0.03,0.03\n2030-01-01,0.04,0.03\n2035-01-01,0.05,0.03\n"
+
+
+def test_single_values_compared_are_bars() -> None:
+    inputs = [(LEAD_TIME, TWO), (LEAD_TIME_LNG, THREE)]
+    figure = input_figures.build(inputs, STYLE)
+    table = input_figures.build(inputs, STYLE, "table").data[0]
+
+    assert (figure.data[0].type, list(figure.data[0].x), list(figure.data[0].y)) == (
+        "bar",
+        ["Vessel vessel_oil", "Vessel vessel_lng"],
+        [2.0, 3.0],
+    )
+    assert list(figure.data[0].marker.color) == list(STYLE.palette[:2])
+    assert [list(column) for column in table.cells["values"]] == [["Vessel vessel_oil", "Vessel vessel_lng"], ["2", "3"]]
+
+
+def test_inputs_with_no_figure_compared_share_a_table() -> None:
+    inputs = [(CHOICE_A, None), (CHOICE_B, None), (LEAD_TIME, TWO)]
+    figure = input_figures.build(inputs, STYLE, "figure")
+
+    assert input_figures.views(inputs) == [["table", "Table"]]
+    assert figure.layout.meta["title"] == (
+        "SpeedAlignment of Fleet fleet_a vs SpeedAlignment of Fleet fleet_b vs LeadTime of Vessel vessel_oil"
+    )
+    assert [list(column) for column in figure.data[0].cells["values"]] == [
+        ["SpeedAlignment of Fleet fleet_a", "SpeedAlignment of Fleet fleet_b", "LeadTime of Vessel vessel_oil"],
+        ["FLEET", "INDIVIDUAL", "2"],
+    ]
+
+
+def test_one_input_has_no_colours_to_mark() -> None:
+    assert input_figures.build([(TRADE_GROWTH, FORECAST)], STYLE).layout.meta["colors"] == {}
+
+
+@pytest.mark.parametrize(
+    ("inputs", "message"),
+    [
+        ([(TRADE_GROWTH, FORECAST), (LOAD, SURFACE)], "A Surface or a Timetable is drawn alone"),
+        ([(TRADE_GROWTH, FORECAST), (CURVE_ROW, CURVE)], "cannot share a figure: values over time and curves against x"),
+        ([(TRADE_GROWTH, FORECAST), (CHOICE_A, None)], "cannot share a figure: values over time and inputs with no figure"),
+        ([], "Name an input to draw"),
+    ],
+)
+def test_inputs_that_cannot_share_a_figure_are_refused(inputs: Any, message: str) -> None:
+    with pytest.raises(InputsError, match=message):
+        input_figures.build(inputs, STYLE)
+
+    with pytest.raises(InputsError, match=message):
+        input_figures.table(inputs)
+
+
+def test_inputs_compared_that_reference_one_calculator_say_so() -> None:
+    """Their lines lie on one another, so one seems missing."""
+    other = row("Vessel:vessel_lng/PropulsionLoad", "PropulsionLoad", "calculator", "Curve", "c")
+    lead = row("Vessel:vessel_ammonia/PropulsionLoad", "PropulsionLoad", "calculator", "Curve", "d")
+    figure = input_figures.build([(CURVE_ROW, CURVE), (other, CURVE), (lead, {**CURVE, "id": "Curve:d", "name": "d"})], STYLE)
+
+    assert figure.layout.meta["note"] == "Vessel vessel_oil and Vessel vessel_lng reference the same Curve c"

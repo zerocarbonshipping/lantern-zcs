@@ -1,60 +1,75 @@
 """
-Draw an input of a run's deck: a calculator's table as a figure or a table, any other input's value.
+Draw inputs of a run's deck: one, or several of one kind compared in one figure.
 
 A Curve is y against x, a Forecast y against time, a Surface or a Timetable a heatmap, a Variable or a number its value,
 an expression its value over the run's time steps or its one value, and every input has a table view. A calculator is a
 bare table, so the axis of its values is named after the attribute holding it. The figure shows the table as the deck
 writes it where Navigate keeps it public, and says what Navigate applies on top: a Surface's or Timetable's values are
 read through the calculator, its multiplier, addition and bounds applied.
+
+Inputs of one kind share a figure: values over time are lines on one time axis, Curves lines against x, and single values
+bars, while inputs with no figure, such as choices, share a table. A single value joins values over time or Curves as a
+line at its value, as Navigate reads a number in place of a calculator. A Surface or a Timetable is drawn alone.
 """
 
 from __future__ import annotations
 
 import csv
 import io
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import plotly.graph_objects as go
 
+from lantern.inputs import InputsError
+
 if TYPE_CHECKING:
     from lantern.config import Style
-    from lantern.inputs import Row
+    from lantern.inputs import Leaf, Row
 
 VIEWS = {"figure": "Figure", "table": "Table"}
 # how Plotly draws a line between points, by how Navigate reads between them
 _LINE_SHAPES = {"LINEAR": "linear", "PREVIOUS": "hv", "NEXT": "vh", "NEAREST": "hvh", "NEAREST_UP": "hvh"}
 _LOW = "#f2f2f2"  # the low end of a heatmap's scale, the theme's colour its high end
+# what inputs of a kind are, as a message names them, by how they are compared
+_KINDS = {
+    "none": "inputs with no figure",
+    "value": "single values",
+    "time": "values over time",
+    "x": "curves against x",
+    "grid": "Surfaces or Timetables",
+}
 
-type Leaf = dict[str, object]
+# an input as the page names it: its row, and what its figure needs, if it has one
+type Input = tuple[Row, Leaf | None]
 
 
-def views(row: Row, leaf: Leaf | None = None) -> list[list[str]]:
+def views(inputs: list[Input]) -> list[list[str]]:
     """
-    List the views of an input, [value, title]: a figure and a table of what has a value to draw, else a table.
+    List the views of inputs, [value, title]: a figure and a table if each has a value to draw, else a table.
 
     A calculator, a number and an expression Navigate evaluated have one.
     """
-    unevaluated = leaf is not None and leaf["node_type"] == "Expression" and not {"value", "y"} & leaf.keys()
-    drawn = (row["plottable"] and not unevaluated) or row["kind"] == "number"
+    drawn = all(leaf is not None and leaf["shape"] != "text" for _, leaf in inputs)
 
     return [[value, title] for value, title in VIEWS.items() if drawn or value == "table"]
 
 
-def build(row: Row, leaf: Leaf | None, style: Style, view: str | None = None) -> go.Figure:
-    """Draw an input in a view, its first by default; leaf is a calculator's or expression's data, else None."""
-    available = views(row, leaf)
+def build(inputs: list[Input], style: Style, view: str | None = None) -> go.Figure:
+    """Draw inputs that can share a figure in a view, their first by default; a leaf is None if it has no figure data."""
+    kind = _compared(inputs)
+    available = views(inputs)
     view = view if view in {value for value, _ in available} else available[0][0]
-    color = style.palette[0] if style.palette else "#1f5c7a"
+    palette = list(style.palette) or ["#1f5c7a"]
+    # the colour of each input compared, as its line or bar has it, by id; the page marks the inputs in the tree with it
+    colors = {row["id"]: palette[i % len(palette)] for i, (row, _) in enumerate(inputs)} if len(inputs) > 1 else {}
 
     if view == "table":
-        header, columns = _table(row, leaf)
+        header, columns = _table(inputs, kind)
         figure = go.Figure(go.Table(header={"values": header, "align": "left"}, cells={"values": columns, "align": "left"}))
 
-    elif leaf is None:
-        figure = go.Figure(go.Indicator(mode="number", value=_float(row["preview"])))
-
     else:
-        figure = _calculator(leaf, row["label"], color)
+        drawn = [(row, leaf) for row, leaf in inputs if leaf is not None]
+        figure = _figure(drawn, kind, palette)
 
     # the page reads the views, the title and the note from meta
     figure.update_layout(
@@ -62,129 +77,281 @@ def build(row: Row, leaf: Leaf | None, style: Style, view: str | None = None) ->
         font=style.font,
         hovermode="closest",
         margin={"t": 30},
-        meta={"views": available, "view": view, "title": title(row, leaf), "note": _note(leaf)},
+        meta={"views": available, "view": view, "title": title(inputs), "note": _note(inputs), "colors": colors},
     )
 
     return figure
 
 
-def table(row: Row, leaf: Leaf | None) -> tuple[str, str]:
-    """Return an input's table view as CSV, with a file name."""
-    header, columns = _table(row, leaf)
+def table(inputs: list[Input]) -> tuple[str, str]:
+    """Return the table view of inputs as CSV, with a file name."""
+    header, columns = _table(inputs, _compared(inputs))
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(header)
     writer.writerows(zip(*columns, strict=True))
-    name = title(row, leaf).replace(" · ", " ").replace("/", " ")
+    name = title(inputs).replace(" · ", " ").replace("/", " ")
 
     return out.getvalue(), f"{name}.csv"
 
 
-def title(row: Row, leaf: Leaf | None) -> str:
-    """Name an input: its attribute or item and the node holding it, and the calculator it references."""
-    holder = row["id"].split("/", 1)[0].replace(":", " ") if "/" in row["id"] else None
-    calculator = leaf is not None and leaf["node_type"] != "Expression"
-    referenced = f"{leaf['node_type']} {leaf['name']}" if leaf is not None and calculator else None
+def title(inputs: list[Input]) -> str:
+    """
+    Name inputs: an input its attribute or item and the node holding it, and the calculator it references.
 
-    if "/" not in row["id"]:
-        return referenced or (f"{row['node_type']} {row['label']}" if row["node_type"] else row["label"])
+    Inputs compared are named one after another, an attribute they share once: TradeGrowth of Fleet a vs Fleet b.
+    """
+    if len(inputs) == 1:
+        row, leaf = inputs[0]
+        referenced = f"{leaf['node_type']} {leaf['name']}" if leaf is not None and "name" in leaf else None
 
-    return " · ".join(filter(None, (f"{row['label']} of {holder}", referenced)))
+        if "/" not in row["id"]:
+            return referenced or _name(row)
+
+        return " · ".join(filter(None, (_name(row), referenced)))
+
+    rows = [row for row, _ in inputs]
+    holders = [_holder(row) for row in rows]
+
+    if len({row["label"] for row in rows}) == 1 and all(holders):
+        return f"{rows[0]['label']} of " + " vs ".join(filter(None, holders))
+
+    return " vs ".join(_name(row) for row in rows)
 
 
-def _calculator(leaf: Leaf, label: str, color: str) -> go.Figure:
-    kind = leaf["node_type"]
+def _compared(inputs: list[Input]) -> str:
+    """
+    Say how inputs share a figure, as the kind of each says: value, time, x, grid, or none for one with no figure.
 
-    if kind == "Variable":
-        return go.Figure(go.Indicator(mode="number", value=leaf["applied"]))
+    Single values and inputs with no figure share a table, and single values alone a figure, of bars. A single value
+    joins values over time or Curves as a line at its value. A Surface or a Timetable is drawn alone. Any other mix
+    is refused, saying why.
+    """
+    if not inputs:
+        raise InputsError("Name an input to draw")
 
-    if kind == "Expression":
-        if "value" in leaf:
-            return go.Figure(go.Indicator(mode="number", value=leaf["value"]))
+    kinds = list(dict.fromkeys(_kind(leaf) for _, leaf in inputs))
 
-        # its value at each time step of the run, which holds until the next
-        figure = go.Figure(go.Scatter(x=leaf["dates"], y=leaf["y"], mode="lines+markers", line_color=color))
-        figure.update_traces(line_shape="hv")
+    if len(inputs) == 1:
+        return kinds[0]
+
+    if "grid" in kinds:
+        raise InputsError("A Surface or a Timetable is drawn alone: it cannot be compared with another input")
+
+    if set(kinds) <= {"none", "value"}:
+        return "value"
+
+    drawn = [kind for kind in kinds if kind != "value"]
+
+    if len(drawn) > 1:
+        names = [_KINDS[kind] for kind in drawn]
+        raise InputsError(f"These inputs cannot share a figure: {', '.join(names[:-1])} and {names[-1]}")
+
+    return drawn[0]
+
+
+def _kind(leaf: Leaf | None) -> str:
+    """Say what an input is to compare: a single value, values over time, a curve against x, a grid or none."""
+    if leaf is None or leaf["shape"] == "text":
+        return "none"
+
+    if leaf["shape"] == "series":
+        return "time" if "dates" in leaf else "x"
+
+    return str(leaf["shape"])
+
+
+# --- the figure ----------------------------------------------------------------------------------------------------------
+
+
+def _figure(drawn: list[tuple[Row, Leaf]], kind: str, palette: list[str]) -> go.Figure:
+    """Draw inputs that each have a value to draw, in turns of the palette: one in its own figure, several in one."""
+    rows = [row for row, _ in drawn]
+    names = _names(rows)
+    colors = [palette[i % len(palette)] for i in range(len(drawn))]
+    labels = {row["label"] for row in rows}
+    # the values are named after the attribute holding them, where the inputs share one
+    label = next(iter(labels)) if len(labels) == 1 else None
+
+    if kind == "value" and len(drawn) > 1:
+        values = [leaf["value"] if leaf["shape"] == "value" else None for _, leaf in drawn]
+        # each bar says its value, so a value of 0, which draws no bar, still shows
+        figure = go.Figure(go.Bar(x=names, y=values, marker_color=colors, texttemplate="%{y}", textposition="outside"))
         figure.update_yaxes(title_text=label)
 
         return figure
 
-    if kind in {"Curve", "Forecast"}:
-        shape = _LINE_SHAPES.get(str(leaf.get("interpolate")), "linear")
-        x = leaf["dates"] if kind == "Forecast" else leaf["x"]
-        figure = go.Figure(go.Scatter(x=x, y=leaf["y"], mode="lines+markers", name=str(leaf["name"]), line_color=color))
-        figure.update_traces(line_shape=shape)
-        figure.update_xaxes(title_text=None if kind == "Forecast" else "x")
-        figure.update_yaxes(title_text=label)
+    span = _span([leaf for _, leaf in drawn])
+    traces = [_trace(leaf, name, color, label, span) for (_, leaf), name, color in zip(drawn, names, colors, strict=True)]
+    figure = go.Figure(traces)
 
-        return figure
-
-    # a Surface or a Timetable: a Timetable's x is time
-    x = leaf["dates"] if kind == "Timetable" else leaf["x"]
-    heatmap = go.Heatmap(x=x, y=leaf["y"], z=leaf["z_applied"], colorscale=[[0, _LOW], [1, color]], colorbar_title_text=label)
-    figure = go.Figure(heatmap)
-    figure.update_xaxes(title_text=None if kind == "Timetable" else "x")
-    figure.update_yaxes(title_text="y")
+    if kind != "value":
+        figure.update_xaxes(title_text=None if any("dates" in leaf for _, leaf in drawn) else "x")
+        figure.update_yaxes(title_text="y" if kind == "grid" else label)
 
     return figure
 
 
-def _table(row: Row, leaf: Leaf | None) -> tuple[list[str], list[list[object]]]:
-    """Return a table's header and columns: the calculator's points, or the input and its value, a node by type and name."""
-    if leaf is None:
+def _trace(leaf: Leaf, name: str, color: str, label: str | None, span: tuple[Any, Any] | None) -> Any:
+    """Draw one input; a single value among values over time or against x is a line at it across their span."""
+    if leaf["shape"] == "series":
+        x = leaf.get("dates") or leaf["x"]
+        line = {"color": color, "shape": _LINE_SHAPES.get(leaf["interpolate"], "linear")}
+        return go.Scatter(x=x, y=leaf["y"], mode="lines+markers", name=name, line=line)
+
+    if leaf["shape"] == "grid":
+        x = leaf.get("dates") or leaf["x"]
+        return go.Heatmap(x=x, y=leaf["y"], z=leaf["z"], colorscale=[[0, _LOW], [1, color]], colorbar_title_text=label)
+
+    value = leaf["value"] if leaf["shape"] == "value" else None
+
+    if span is not None:
+        return go.Scatter(x=list(span), y=[value, value], mode="lines", name=name, line={"color": color})
+
+    return go.Indicator(mode="number", value=value)
+
+
+def _span(leaves: list[Leaf]) -> tuple[Any, Any] | None:
+    """Return the first and last x, or date, of the series among leaves; None if there is none."""
+    keys = [key for leaf in leaves for key in _points(leaf) if key is not None]
+
+    return (min(keys), max(keys)) if keys else None
+
+
+# --- the table -----------------------------------------------------------------------------------------------------------
+
+
+def _table(inputs: list[Input], kind: str) -> tuple[list[str], list[list[object]]]:
+    """
+    Return a table's header and columns.
+
+    One input's are its calculator's points or its value. Several values over time or against x share a column of
+    dates or x, with a column each, blank where one has no point and a single value at every one. Several of any other
+    kind are a row each.
+    """
+    if len(inputs) == 1:
+        return _table_of(*inputs[0])
+
+    names = _names([row for row, _ in inputs])
+
+    if kind == "value":
+        return ["Input", "Value"], [list(names), [_value(row, leaf) for row, leaf in inputs]]
+
+    points = [_points(leaf) for _, leaf in inputs]
+    keys = sorted({key for series in points for key in series if key is not None})
+    columns: list[list[object]] = [list(keys)]
+
+    for (_, leaf), series in zip(inputs, points, strict=True):
+        if leaf is not None and leaf["shape"] == "value":
+            columns.append([leaf["value"] for _ in keys])
+        else:
+            columns.append([series.get(key) for key in keys])
+
+    return ["Date" if kind == "time" else "x", *names], columns
+
+
+def _table_of(row: Row, leaf: Leaf | None) -> tuple[list[str], list[list[object]]]:
+    """Return one input's table: its calculator's points, or the input and its value, a node by type and name."""
+    if leaf is None or leaf["node_type"] is None:
+        return ["Input", "Value"], [[row["label"]], [_value(row, leaf)]]
+
+    if leaf["shape"] == "value":
+        if "written" in leaf:
+            return ["Value as written", "Value applied"], [[leaf["written"]], [leaf["value"]]]
+
+        return ["Expression", "Value"], [[leaf.get("text", "")], [leaf["value"]]]
+
+    if leaf["shape"] == "text":
+        return ["Expression", "Value"], [[leaf["text"]], [""]]
+
+    x: list[object] = list(leaf.get("dates") or leaf["x"])
+
+    if leaf["shape"] == "series":
+        return ["Date" if "dates" in leaf else "x", row["label"]], [x, list(leaf["y"])]
+
+    z = leaf["z"]
+
+    columns: list[list[object]] = [list(leaf["y"])]
+    columns += [[line[i] for line in z] for i in range(len(x))]
+
+    return ["y \\ x", *map(str, x)], columns
+
+
+def _value(row: Row, leaf: Leaf | None) -> object:
+    """Return an input's one value as its table shows it: a number as its row spells it, an expression's as its text."""
+    if leaf is None or leaf["node_type"] is None:
         value = row["preview"] or ""
+        return f"{row['node_type']} {value or row['label']}" if row["kind"] == "reference" else value
 
-        if row["kind"] == "reference":
-            value = f"{row['node_type']} {value or row['label']}"
+    if leaf["shape"] == "value":
+        return leaf["value"]
 
-        return ["Input", "Value"], [[row["label"]], [value]]
-
-    kind = leaf["node_type"]
-
-    if kind == "Variable":
-        return ["Value as written", "Value applied"], [[leaf["value"]], [leaf["applied"]]]
-
-    if kind == "Expression":
-        if "y" in leaf:
-            return ["Date", row["label"]], [_list(leaf["dates"]), _list(leaf["y"])]
-
-        return ["Expression", "Value"], [[leaf["text"]], [leaf.get("value", "")]]
-
-    if kind in {"Curve", "Forecast"}:
-        x = leaf["dates"] if kind == "Forecast" else leaf["x"]
-        return ["Date" if kind == "Forecast" else "x", row["label"]], [_list(x), _list(leaf["y"])]
-
-    x = _list(leaf["dates"] if kind == "Timetable" else leaf["x"])
-    z = [_list(line) for line in _list(leaf["z_applied"])]
-
-    return ["y \\ x", *map(str, x)], [_list(leaf["y"]), *([line[i] for line in z] for i in range(len(x)))]
+    return f"<{leaf['text']}>" if leaf["shape"] == "text" else ""
 
 
-def _note(leaf: Leaf | None) -> str | None:
-    """Say what Navigate applies on top of the table shown, where it is not plain, and an expression's text."""
-    if leaf is None:
+def _points(leaf: Leaf | None) -> dict[Any, float | None]:
+    """Map a series' x, or its dates over time, to its values."""
+    if leaf is None or leaf["shape"] != "series":
+        return {}
+
+    return dict(zip(leaf.get("dates") or leaf["x"], leaf["y"], strict=True))
+
+
+# --- names and notes -----------------------------------------------------------------------------------------------------
+
+
+def _note(inputs: list[Input]) -> str | None:
+    """
+    Say what Navigate applies on top of the tables shown and an expression's text.
+
+    Of inputs compared, each note names the inputs it is of, and inputs that reference one calculator are named first:
+    their lines lie on one another.
+    """
+    if len(inputs) == 1:
+        return _note_of(inputs[0][1])
+
+    names = _names([row for row, _ in inputs])
+    by_calculator: dict[str, list[str]] = {}
+    by_note: dict[str, list[str]] = {}
+
+    for name, (_, leaf) in zip(names, inputs, strict=True):
+        if leaf is not None and "name" in leaf:
+            by_calculator.setdefault(f"{leaf['node_type']} {leaf['name']}", []).append(name)
+
+        if note := _note_of(leaf):
+            by_note.setdefault(note, []).append(name)
+
+    notes = [f"{_and(of)} reference the same {calculator}" for calculator, of in by_calculator.items() if len(of) > 1]
+    notes += [f"{_and(of)}: {note}" for note, of in by_note.items()]
+
+    return "; ".join(notes) or None
+
+
+def _note_of(leaf: Leaf | None) -> str | None:
+    """Say what Navigate applies on top of an input's table, where it is not plain, and an expression's text."""
+    if leaf is None or leaf["node_type"] is None:
         return None
 
-    if leaf["node_type"] == "Expression":
+    if "text" in leaf:
         text = f"<{leaf['text']}>"
 
-        if "y" in leaf:
+        if leaf["shape"] == "series":
             return f"{text}, at each time step of the run"
 
-        return text if "value" in leaf else f"{text}, not evaluated here"
+        return text if leaf["shape"] == "value" else f"{text}, not evaluated here"
 
-    if "z_applied" in leaf:
+    if leaf["shape"] == "grid":
         return "Values read through the calculator: its multiplier, addition and bounds applied"
 
     parts = []
 
-    if leaf["multiplier"] != 1.0:
-        parts.append(f"multiplier {leaf['multiplier']}")
+    if leaf.get("multiplier", 1.0) != 1.0:
+        parts.append(f"multiplier {leaf.get('multiplier')}")
 
-    if leaf["addition"] != 0.0:
-        parts.append(f"addition {leaf['addition']}")
+    if leaf.get("addition", 0.0) != 0.0:
+        parts.append(f"addition {leaf.get('addition')}")
 
-    low, high = _list(leaf["bounds"])
+    low, high = leaf.get("bounds", [None, None])
 
     if low is not None or high is not None:
         parts.append(f"bounds {'-∞' if low is None else low} to {'∞' if high is None else high}")
@@ -192,12 +359,31 @@ def _note(leaf: Leaf | None) -> str | None:
     return "Navigate applies " + ", ".join(parts) if parts else None
 
 
-def _list(value: object) -> list[object]:
-    return list(value) if isinstance(value, list | tuple) else [value]
+def _and(names: list[str]) -> str:
+    """Join names as a sentence does: a, b and c."""
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
-def _float(text: str | None) -> float | None:
-    try:
-        return float(text) if text is not None else None
-    except ValueError:
-        return None
+def _holder(row: Row) -> str | None:
+    """Name the node holding an attribute or item, Vessel feeder_oil; None for a row of a node itself."""
+    return row["id"].split("/", 1)[0].replace(":", " ") if "/" in row["id"] else None
+
+
+def _name(row: Row) -> str:
+    """Name an input by its row: PropulsionLoad of Vessel feeder_oil, or a node by type and name."""
+    holder = _holder(row)
+
+    if holder:
+        return f"{row['label']} of {holder}"
+
+    return f"{row['node_type']} {row['label']}" if row["node_type"] else row["label"]
+
+
+def _names(rows: list[Row]) -> list[str]:
+    """Name inputs compared, each its own: by the node holding each where they are one attribute, else in full."""
+    holders = [_holder(row) for row in rows]
+
+    if len({row["label"] for row in rows}) == 1 and all(holders) and len(set(holders)) == len(holders):
+        return [str(holder) for holder in holders]
+
+    return [_name(row) for row in rows]

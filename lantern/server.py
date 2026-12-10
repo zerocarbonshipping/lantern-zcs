@@ -88,11 +88,11 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(self._query(self.session.input_children, runs, query.get("id", "")))
 
         elif path == "/api/inputs/figure":
-            figure = self._query(self.session.input_figure, runs, query.get("id", ""), query.get("view"))
+            figure = self._query(self.session.input_figure, runs, params.get("id", []), query.get("view"))
             self._send(figure.encode(), "application/json")
 
         elif path == "/api/inputs/table.csv":
-            csv, name = self._query(self.session.input_table, runs, query.get("id", ""))
+            csv, name = self._query(self.session.input_table, runs, params.get("id", []))
             self._send(csv.encode(), "text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
         elif path.startswith("/api/plots/") and path.endswith(".csv"):

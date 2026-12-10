@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from enum import Enum
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -66,6 +66,68 @@ class Row(TypedDict):
     preview: str | None
     expandable: bool
     plottable: bool
+
+
+type _Number = float | str | None  # a finite float, None for none or an infinite one, an expression's text
+
+
+class _Leaf(TypedDict):
+    """
+    What a figure of an input needs, as leaf() gives it.
+
+    id is the calculator's for a calculator, else the row's; node_type the calculator's type, Expression, or None for a
+    number. A calculator comes with its name and what Navigate applies to its table, an expression with its text.
+    """
+
+    id: str
+    node_type: str | None
+    name: NotRequired[str]
+    multiplier: NotRequired[_Number]
+    addition: NotRequired[_Number]
+    bounds: NotRequired[list[_Number]]
+    text: NotRequired[str]
+
+
+class ValueLeaf(_Leaf):
+    """One value: a number, a Variable as Navigate applies it, written as the deck writes it, or an expression's."""
+
+    shape: Literal["value"]
+    value: _Number
+    written: NotRequired[_Number]
+
+
+class SeriesLeaf(_Leaf):
+    """
+    A value per x: a Curve's table, a Forecast's, or an expression's over the run's time steps.
+
+    x over time counts years from the deck's start date, and dates are the dates it stands for. interpolate is how
+    Navigate reads between points: LINEAR, PREVIOUS, NEXT, NEAREST or NEAREST_UP.
+    """
+
+    shape: Literal["series"]
+    x: list[float | None]
+    y: list[float | None]
+    interpolate: str
+    dates: NotRequired[list[str]]
+
+
+class GridLeaf(_Leaf):
+    """A value per x and y, z by y then x, as Navigate applies them: a Surface's table, or a Timetable's, x over time."""
+
+    shape: Literal["grid"]
+    x: list[float | None]
+    y: list[float | None]
+    z: list[list[float | None]]
+    dates: NotRequired[list[str]]
+
+
+class TextLeaf(_Leaf):
+    """An expression Lantern does not evaluate: only its text."""
+
+    shape: Literal["text"]
+
+
+type Leaf = ValueLeaf | SeriesLeaf | GridLeaf | TextLeaf
 
 
 class _Navigate(NamedTuple):
@@ -164,22 +226,25 @@ class Inputs:
 
         return _value_row(row_id, label, value, kind="command" if row_id.rsplit("/", 1)[-1].startswith("set_") else None)
 
-    def leaf(self, row_id: str) -> dict[str, object]:
+    def leaf(self, row_id: str) -> Leaf:
         """
-        Return what a figure of a calculator or an expression needs.
+        Return what a figure of a plottable row needs: a calculator, an expression or a number.
 
         A calculator's is its table, with the multiplier, addition and bounds Navigate applies; an expression's its text
-        and value.
+        and value; a number's its value.
         """
         value = self._lookup(row_id)
 
         if isinstance(value, _navigate().expression):
             return _expression_data(row_id, value, self.start, self.dates)
 
-        if not (_is_node(value) and _is_calculator(value)):
-            raise InputsError(f"'{row_id}' is neither a calculator nor an expression, which a figure needs")
+        if _is_node(value) and _is_calculator(value):
+            return _calculator_data(value, self.start)
 
-        return _calculator_data(value, self.start)
+        if not _is_node(value) and _plain_kind(value) == "number":
+            return ValueLeaf(id=row_id, node_type=None, shape="value", value=_number(value))
+
+        raise InputsError(f"'{row_id}' is neither a calculator, an expression nor a number, which a figure needs")
 
     def _lookup(self, row_id: str) -> object:
         """Find the node or value an id names: a node, then an attribute or command of it, then items down its value."""
@@ -372,7 +437,9 @@ def _value_row(row_id: str, label: str, value: object, kind: str | None = None) 
         noun = "entr" + ("y" if count == 1 else "ies") if isinstance(value, dict) else "item" + ("" if count == 1 else "s")
         return _row(row_id, label, kind or default, preview=f"{count} {noun}", expandable=count > 0)
 
-    return _row(row_id, label, kind or _plain_kind(value), preview=_clip(_text(value)))
+    kind = kind or _plain_kind(value)
+
+    return _row(row_id, label, kind, preview=_clip(_text(value)), plottable=kind == "number")
 
 
 def _plain_kind(value: object) -> str:
@@ -449,68 +516,69 @@ def _node_id(node: _Node) -> str:
 # --- a calculator as data for a figure ---------------------------------------------------------------------------------
 
 
-def _calculator_data(node: _Node, start: np.datetime64) -> dict[str, object]:
+def _calculator_data(node: _Node, start: np.datetime64) -> Leaf:
     """
     Collect a calculator's table, as the deck writes it where Navigate keeps it public, with what Navigate applies to it.
 
     A Forecast's or Timetable's x counts years from the deck's start date and comes with the dates it stands for. A
-    Surface's or Timetable's values are private to Navigate: z_applied is the table read through the calculator, the
+    Surface's or Timetable's values are private to Navigate: z is the table read through the calculator, the
     multiplier, addition and bounds applied.
     """
     kind = node.type.value
-    data: dict[str, object] = {
-        "id": _node_id(node),
-        "node_type": kind,
-        "name": node.name,
-        "multiplier": _number(node.multiplier),
-        "addition": _number(node.addition),
-        "bounds": [_number(node.lower_bound), _number(node.upper_bound)],
-    }
-
+    about = _Leaf(
+        id=_node_id(node),
+        node_type=kind,
+        name=node.name,
+        multiplier=_number(node.multiplier),
+        addition=_number(node.addition),
+        bounds=[_number(node.lower_bound), _number(node.upper_bound)],
+    )
     if kind == "Variable":
-        data |= {"value": _number(node.value), "applied": _number(node.get())}
+        return ValueLeaf(**about, shape="value", value=_number(node.get()), written=_number(node.value))
 
-    elif kind in {"Curve", "Forecast"}:
-        # how the calculator reads between its points: LINEAR, PREVIOUS, NEXT, NEAREST or NEAREST_UP
-        data |= {"x": _numbers(node.x), "y": _numbers(node.y), "interpolate": node.interpolate.name}
+    leaf: SeriesLeaf | GridLeaf
+    x, y = _numbers(node.x), _numbers(node.y)
 
-    elif kind in {"Surface", "Timetable"}:
-        z = [_numbers(node.get(node.x, y)) for y in node.y]
-        data |= {"x": _numbers(node.x), "y": _numbers(node.y), "z_applied": z}
+    if kind in {"Curve", "Forecast"}:
+        leaf = SeriesLeaf(**about, shape="series", x=x, y=y, interpolate=node.interpolate.name)
+    else:
+        leaf = GridLeaf(**about, shape="grid", x=x, y=y, z=[_numbers(node.get(node.x, line)) for line in node.y])
 
     if kind in {"Forecast", "Timetable"}:
-        data["dates"] = _dates(node.x, start)
+        leaf["dates"] = _dates(node.x, start)
 
-    return data
+    return leaf
 
 
-def _expression_data(row_id: str, expression: Any, start: np.datetime64, dates: np.ndarray) -> dict[str, object]:
+def _expression_data(row_id: str, expression: Any, start: np.datetime64, dates: np.ndarray) -> Leaf:
     """
     Collect an expression's text and its value as Navigate evaluates it.
 
     One over Forecasts is evaluated at each date a run of the deck steps through, its x the years since the start date
-    as a Forecast's; one over Variables only, or no calculator, is one value. One over any other calculator, whose x is
-    not time, gets no value here, nor one Navigate refuses to evaluate.
+    as a Forecast's, each value holding until the next step; one over Variables only, or no calculator, is one value.
+    One over any other calculator, whose x is not time, gets only its text here, as does one Navigate refuses to
+    evaluate.
     """
     navigate = _navigate()
     kinds = {node.type.value for node in expression.calculators.values()}
-    data: dict[str, object] = {"id": row_id, "node_type": "Expression", "text": repr(expression)}
+    about = _Leaf(id=row_id, node_type="Expression", text=repr(expression))
 
     try:
         if kinds <= {"Variable"}:
-            data["value"] = _number(expression.get())
+            return ValueLeaf(**about, shape="value", value=_number(expression.get()))
 
-        elif kinds <= {"Forecast", "Variable"}:
+        if kinds <= {"Forecast", "Variable"}:
             years = navigate.dates_to_years(dates, start)
-            data |= {"x": _numbers(years), "y": _numbers(expression.get(years)), "dates": [str(d) for d in dates]}
+            x, y = _numbers(years), _numbers(expression.get(years))
+            return SeriesLeaf(**about, shape="series", x=x, y=y, interpolate="PREVIOUS", dates=[str(d) for d in dates])
 
     except (navigate.error, ValueError):
         pass
 
-    return data
+    return TextLeaf(**about, shape="text")
 
 
-def _number(value: object) -> float | str | None:
+def _number(value: object) -> _Number:
     """Turn a value into a number for JSON: a finite float, None for an infinite one, or the text of an expression."""
     if isinstance(value, _navigate().scalar):
         value = value.get()

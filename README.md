@@ -96,6 +96,14 @@ of its values as Navigate reads them, a number as its value, an expression as
 its value at each time step of the run (or its one value) with its text, and a
 table view of any input. The page's address names the input drawn, so it can be linked.
 
+Ctrl-click (⌘-click on a Mac) another input to compare it in the same figure,
+and Ctrl-click it again to take it out, as runs are compared on the output
+side. Values over time share one time axis and Curves one x axis, a number
+among them is a line at its value, as Navigate reads it, and numbers alone are
+bars; the table puts them side by side, by date or x. Inputs with no figure,
+such as choices, share a table. A Surface or a Timetable is drawn alone, and a
+mix that cannot share a figure, such as a Curve and a Forecast, gets a message.
+
 ```bash
 lantern my_run.parquet --deck path/to/my_deck.nav --assumptions path/to/navigate-zcs/assumptions
 ```
