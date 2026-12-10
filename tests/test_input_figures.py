@@ -310,3 +310,45 @@ def test_inputs_compared_that_reference_one_calculator_say_so() -> None:
     figure = input_figures.build([(CURVE_ROW, CURVE), (other, CURVE), (lead, {**CURVE, "id": "Curve:d", "name": "d"})], STYLE)
 
     assert figure.layout.meta["note"] == "Vessel vessel_oil and Vessel vessel_lng reference the same Curve c"
+
+
+# items of commands are keyed by a fuel, a technology or a route, which items of other commands share
+FUEL_PRICE_A = row("Port:port_a/set_fuel_price/1", "lng", "number", preview="450")
+FUEL_PRICE_B = row("Port:port_b/set_fuel_price/1", "lng", "number", preview="500")
+HANDLING_COST_B = row("Port:port_b/set_handling_cost/1", "lng", "number", preview="20")
+
+
+def number(input_row: Row) -> dict[str, Any]:
+    return {"id": input_row["id"], "node_type": None, "shape": "value", "value": float(str(input_row["preview"]))}
+
+
+def test_an_item_is_named_by_its_attribute_too() -> None:
+    """Two commands of one node may each set lng: their bars, and the rows of their table, are each their own."""
+    inputs = [(FUEL_PRICE_B, number(FUEL_PRICE_B)), (HANDLING_COST_B, number(HANDLING_COST_B))]
+    figure = input_figures.build(inputs, STYLE)
+
+    assert list(figure.data[0].x) == ["set_fuel_price lng of Port port_b", "set_handling_cost lng of Port port_b"]
+    assert figure.layout.meta["title"] == "set_fuel_price lng of Port port_b vs set_handling_cost lng of Port port_b"
+    assert input_figures.title(inputs[:1]) == "set_fuel_price lng of Port port_b"
+
+
+@pytest.mark.parametrize(
+    ("inputs", "title"),
+    [
+        ([FUEL_PRICE_A, FUEL_PRICE_B], "set_fuel_price lng of Port port_a vs Port port_b"),
+        ([FUEL_PRICE_A, HANDLING_COST_B], "set_fuel_price lng of Port port_a vs set_handling_cost lng of Port port_b"),
+    ],
+)
+def test_one_item_of_nodes_compared_is_named_once(inputs: list[Row], title: str) -> None:
+    assert input_figures.title([(input_row, number(input_row)) for input_row in inputs]) == title
+
+
+def test_inputs_their_names_do_not_tell_apart_are_named_by_id() -> None:
+    """A list may hold one node twice: its two items are one name, so the legend names them by id."""
+    first, second = (
+        row(f"Producer:producer_global/InitialAgeDistribution/{i}", "c", "calculator", "Curve", "c") for i in (0, 1)
+    )
+    figure = input_figures.build([(first, CURVE), (second, CURVE)], STYLE)
+
+    assert [trace.name for trace in figure.data] == [first["id"], second["id"]]
+    assert figure.layout.yaxis.title.text == "InitialAgeDistribution"

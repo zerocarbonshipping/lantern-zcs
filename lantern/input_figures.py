@@ -111,12 +111,10 @@ def title(inputs: list[Input]) -> str:
         return " · ".join(filter(None, (_name(row), referenced)))
 
     rows = [row for row, _ in inputs]
-    holders = [_holder(row) for row in rows]
+    shared = _shared(rows)
+    names = " vs ".join(_names(rows))
 
-    if len({row["label"] for row in rows}) == 1 and all(holders):
-        return f"{rows[0]['label']} of " + " vs ".join(filter(None, holders))
-
-    return " vs ".join(_name(row) for row in rows)
+    return f"{shared} of {names}" if shared else names
 
 
 def _compared(inputs: list[Input]) -> str:
@@ -169,9 +167,9 @@ def _figure(drawn: list[tuple[Row, Leaf]], kind: str, palette: list[str]) -> go.
     rows = [row for row, _ in drawn]
     names = _names(rows)
     colors = [palette[i % len(palette)] for i in range(len(drawn))]
-    labels = {row["label"] for row in rows}
+    attributes = {_attribute(row) for row in rows}
     # the values are named after the attribute holding them, where the inputs share one
-    label = next(iter(labels)) if len(labels) == 1 else None
+    label = next(iter(attributes)) if len(attributes) == 1 else None
 
     if kind == "value" and len(drawn) > 1:
         values = [leaf["value"] if leaf["shape"] == "value" else None for _, leaf in drawn]
@@ -369,21 +367,45 @@ def _holder(row: Row) -> str | None:
     return row["id"].split("/", 1)[0].replace(":", " ") if "/" in row["id"] else None
 
 
+def _attribute(row: Row) -> str:
+    """Name the attribute or command holding an input, set_fuel_price for one of its items; a node's row by its label."""
+    return row["id"].partition("/")[2].split("/", 1)[0] or row["label"]
+
+
+def _what(row: Row) -> str:
+    """Say what an input is of the node holding it: its attribute, or its attribute and item, set_fuel_price lng."""
+    item = "/" in row["id"].partition("/")[2]
+
+    return f"{_attribute(row)} {row['label']}" if item else row["label"]
+
+
 def _name(row: Row) -> str:
-    """Name an input by its row: PropulsionLoad of Vessel feeder_oil, or a node by type and name."""
+    """Name an input by its row: PropulsionLoad of Vessel feeder_oil, set_fuel_price lng of Port port_a, or a node."""
     holder = _holder(row)
 
     if holder:
-        return f"{row['label']} of {holder}"
+        return f"{_what(row)} of {holder}"
 
     return f"{row['node_type']} {row['label']}" if row["node_type"] else row["label"]
 
 
-def _names(rows: list[Row]) -> list[str]:
-    """Name inputs compared, each its own: by the node holding each where they are one attribute, else in full."""
+def _shared(rows: list[Row]) -> str | None:
+    """Say what inputs compared are where they are one attribute or item of different nodes, TradeGrowth; else None."""
     holders = [_holder(row) for row in rows]
+    whats = {_what(row) for row in rows}
 
-    if len({row["label"] for row in rows}) == 1 and all(holders) and len(set(holders)) == len(holders):
-        return [str(holder) for holder in holders]
+    return whats.pop() if len(whats) == 1 and all(holders) and len(set(holders)) == len(holders) else None
 
-    return [_name(row) for row in rows]
+
+def _names(rows: list[Row]) -> list[str]:
+    """
+    Name inputs compared, each its own: by the node holding each where they are one attribute or item, else in full.
+
+    Inputs their full names do not tell apart, such as two items of one list that reference one node, are named by id.
+    """
+    if _shared(rows):
+        return [str(_holder(row)) for row in rows]
+
+    names = [_name(row) for row in rows]
+
+    return [row["id"] if names.count(name) > 1 else name for row, name in zip(rows, names, strict=True)]

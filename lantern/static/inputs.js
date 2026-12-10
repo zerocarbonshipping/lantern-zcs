@@ -3,6 +3,7 @@
 let side = "outputs";
 let treeKey = null; // the runs the tree was built for
 let currentInputs = []; // the ids of the inputs drawn, several when compared
+let pickedInputs = []; // the ids last asked for, which a quick Ctrl-click adds to before they are drawn
 let inputColors = {}; // the colour of each input compared, by id
 let inputRequests = 0;
 
@@ -56,7 +57,7 @@ async function renderInputs() {
     // the first build, or one after a refresh, draws the inputs the address names; other runs start from none
     const linked = address();
     const ids = treeKey === null && linked.side === "inputs" ? linked.ids : [];
-    currentInputs = [];
+    [currentInputs, pickedInputs, inputColors] = [[], [], {}];
     treeKey = key;
     await buildTree();
     if (ids.length) return showInputs(ids, linked.view);
@@ -132,19 +133,24 @@ function rowItem(row) {
 // a click draws an input; Ctrl-click (⌘-click on a Mac) adds one to the figure to compare, or takes it out
 function pickInput(id, event) {
   if (!(event.ctrlKey || event.metaKey)) return showInputs([id]);
-  const next = currentInputs.includes(id) ? currentInputs.filter((i) => i !== id) : [...currentInputs, id];
+  const next = pickedInputs.includes(id) ? pickedInputs.filter((i) => i !== id) : [...pickedInputs, id];
   if (next.length) showInputs(next, $("view").value);
 }
 
 // inputs that cannot share a figure keep the figure drawn, and the message says why
 async function showInputs(ids, view = null) {
   const request = ++inputRequests;
+  pickedInputs = ids;
   let figure;
 
   try {
     figure = await api(`/api/inputs/figure?${query({ run: runs, id: ids, view })}`);
   } catch (error) {
-    if (request === inputRequests) $("message").textContent = error.message;
+    if (request === inputRequests) {
+      $("message").textContent = error.message;
+      pickedInputs = currentInputs;
+    }
+
     return;
   }
 
