@@ -412,7 +412,7 @@ def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
         compared = get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_b/TradeGrowth')}")
 
         with pytest.raises(urllib.error.HTTPError) as refused:
-            get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Surface:surface_load')}")
+            get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_a/Memory')}")
     finally:
         server.shutdown()
         server.server_close()
@@ -422,4 +422,4 @@ def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
     assert figure["data"][0]["type"] == "indicator"
     assert len(compared["data"]) == 2
     assert refused.value.code == 400
-    assert json.loads(refused.value.read())["error"].startswith("A Surface or a Timetable is drawn alone")
+    assert json.loads(refused.value.read())["error"].startswith("Only one attribute of nodes of one type can be compared")

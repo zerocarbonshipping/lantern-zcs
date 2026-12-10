@@ -221,6 +221,18 @@ CURVE = {
 }
 CHOICE_A = row("Fleet:fleet_a/SpeedAlignment", "SpeedAlignment", "choice", preview="FLEET")
 CHOICE_B = row("Fleet:fleet_b/SpeedAlignment", "SpeedAlignment", "choice", preview="INDIVIDUAL")
+MEMORY = row("Fleet:fleet_b/Memory", "Memory", "number", preview="0.5")
+PLANT_LEAD_TIME = row("Plant:plant_a/LeadTime", "LeadTime", "number", preview="4")
+CURVE_ROW_LNG = row("Vessel:vessel_lng/PropulsionLoad", "PropulsionLoad", "calculator", "Curve", "c")
+# items of commands are keyed by a fuel, a technology or a route, which items of other commands share
+FUEL_PRICE_A = row("Port:port_a/set_fuel_price/1", "lng", "number", preview="450")
+FUEL_PRICE_B = row("Port:port_b/set_fuel_price/1", "lng", "number", preview="500")
+METHANOL_PRICE_B = row("Port:port_b/set_fuel_price/2", "methanol", "number", preview="700")
+HANDLING_COST_B = row("Port:port_b/set_handling_cost/1", "lng", "number", preview="20")
+
+
+def number(input_row: Row) -> dict[str, Any]:
+    return {"id": input_row["id"], "node_type": None, "shape": "value", "value": float(str(input_row["preview"]))}
 
 
 def test_values_over_time_compared_are_lines_on_one_time_axis() -> None:
@@ -269,16 +281,27 @@ def test_single_values_compared_are_bars() -> None:
 
 
 def test_inputs_with_no_figure_compared_share_a_table() -> None:
-    inputs = [(CHOICE_A, None), (CHOICE_B, None), (LEAD_TIME, TWO)]
+    inputs = [(CHOICE_A, None), (CHOICE_B, None)]
     figure = input_figures.build(inputs, STYLE, "figure")
 
     assert input_figures.views(inputs) == [["table", "Table"]]
-    assert figure.layout.meta["title"] == (
-        "SpeedAlignment of Fleet fleet_a vs SpeedAlignment of Fleet fleet_b vs LeadTime of Vessel vessel_oil"
-    )
+    assert figure.layout.meta["title"] == "SpeedAlignment of Fleet fleet_a vs Fleet fleet_b"
     assert [list(column) for column in figure.data[0].cells["values"]] == [
-        ["SpeedAlignment of Fleet fleet_a", "SpeedAlignment of Fleet fleet_b", "LeadTime of Vessel vessel_oil"],
-        ["FLEET", "INDIVIDUAL", "2"],
+        ["Fleet fleet_a", "Fleet fleet_b"],
+        ["FLEET", "INDIVIDUAL"],
+    ]
+
+
+def test_a_number_joins_an_expression_lantern_does_not_evaluate_in_a_table() -> None:
+    capex = row("Vessel:mainline_lng/Capex", "Capex", "number", preview="5")
+    text = {"node_type": "Expression", "shape": "text", "text": 'Curve("c") * 2'}
+    inputs = [(CAPEX, text), (capex, number(capex))]
+    figure = input_figures.build(inputs, STYLE, "figure")
+
+    assert input_figures.views(inputs) == [["table", "Table"]]
+    assert [list(column) for column in figure.data[0].cells["values"]] == [
+        ["Vessel mainline_oil", "Vessel mainline_lng"],
+        ['<Curve("c") * 2>', "5"],
     ]
 
 
@@ -289,9 +312,21 @@ def test_one_input_has_no_colours_to_mark() -> None:
 @pytest.mark.parametrize(
     ("inputs", "message"),
     [
-        ([(TRADE_GROWTH, FORECAST), (LOAD, SURFACE)], "A Surface or a Timetable is drawn alone"),
-        ([(TRADE_GROWTH, FORECAST), (CURVE_ROW, CURVE)], "cannot share a figure: values over time and curves against x"),
-        ([(TRADE_GROWTH, FORECAST), (CHOICE_A, None)], "cannot share a figure: values over time and inputs with no figure"),
+        (
+            [(TRADE_GROWTH, FORECAST), (MEMORY, None)],
+            "Only one attribute of nodes of one type can be compared: these are Fleet TradeGrowth and Fleet Memory",
+        ),
+        (
+            [(LEAD_TIME, TWO), (PLANT_LEAD_TIME, None)],
+            "Only one attribute of nodes of one type can be compared: these are Vessel LeadTime and Plant LeadTime",
+        ),
+        ([(FUEL_PRICE_B, None), (HANDLING_COST_B, None)], "these are Port set_fuel_price and Port set_handling_cost"),
+        ([(LOAD, SURFACE), (CURVE_ROW_LNG, CURVE)], "A Surface or a Timetable is drawn alone"),
+        ([(TRADE_GROWTH, FORECAST), (TRADE_GROWTH_B, CURVE)], "cannot share a figure: values over time and curves against x"),
+        (
+            [(TRADE_GROWTH, FORECAST), (TRADE_GROWTH_B, {**CURVE, "shape": "text", "text": "x"})],
+            "cannot share a figure: values over time and inputs with no figure",
+        ),
         ([], "Name an input to draw"),
     ],
 )
@@ -312,35 +347,21 @@ def test_inputs_compared_that_reference_one_calculator_say_so() -> None:
     assert figure.layout.meta["note"] == "Vessel vessel_oil and Vessel vessel_lng reference the same Curve c"
 
 
-# items of commands are keyed by a fuel, a technology or a route, which items of other commands share
-FUEL_PRICE_A = row("Port:port_a/set_fuel_price/1", "lng", "number", preview="450")
-FUEL_PRICE_B = row("Port:port_b/set_fuel_price/1", "lng", "number", preview="500")
-HANDLING_COST_B = row("Port:port_b/set_handling_cost/1", "lng", "number", preview="20")
-
-
-def number(input_row: Row) -> dict[str, Any]:
-    return {"id": input_row["id"], "node_type": None, "shape": "value", "value": float(str(input_row["preview"]))}
-
-
-def test_an_item_is_named_by_its_attribute_too() -> None:
-    """Two commands of one node may each set lng: their bars, and the rows of their table, are each their own."""
-    inputs = [(FUEL_PRICE_B, number(FUEL_PRICE_B)), (HANDLING_COST_B, number(HANDLING_COST_B))]
+def test_items_of_one_command_compared_are_named_by_it_too() -> None:
+    """A command's items are one attribute: the fuel prices of one port compare, each named in full."""
+    inputs = [(FUEL_PRICE_B, number(FUEL_PRICE_B)), (METHANOL_PRICE_B, number(METHANOL_PRICE_B))]
     figure = input_figures.build(inputs, STYLE)
 
-    assert list(figure.data[0].x) == ["set_fuel_price lng of Port port_b", "set_handling_cost lng of Port port_b"]
-    assert figure.layout.meta["title"] == "set_fuel_price lng of Port port_b vs set_handling_cost lng of Port port_b"
+    assert list(figure.data[0].x) == ["set_fuel_price lng of Port port_b", "set_fuel_price methanol of Port port_b"]
+    assert figure.layout.meta["title"] == "set_fuel_price lng of Port port_b vs set_fuel_price methanol of Port port_b"
+    assert figure.layout.yaxis.title.text == "set_fuel_price"
     assert input_figures.title(inputs[:1]) == "set_fuel_price lng of Port port_b"
 
 
-@pytest.mark.parametrize(
-    ("inputs", "title"),
-    [
-        ([FUEL_PRICE_A, FUEL_PRICE_B], "set_fuel_price lng of Port port_a vs Port port_b"),
-        ([FUEL_PRICE_A, HANDLING_COST_B], "set_fuel_price lng of Port port_a vs set_handling_cost lng of Port port_b"),
-    ],
-)
-def test_one_item_of_nodes_compared_is_named_once(inputs: list[Row], title: str) -> None:
-    assert input_figures.title([(input_row, number(input_row)) for input_row in inputs]) == title
+def test_one_item_of_nodes_compared_is_named_once() -> None:
+    inputs = [(FUEL_PRICE_A, number(FUEL_PRICE_A)), (FUEL_PRICE_B, number(FUEL_PRICE_B))]
+
+    assert input_figures.build(inputs, STYLE).layout.meta["title"] == "set_fuel_price lng of Port port_a vs Port port_b"
 
 
 def test_inputs_their_names_do_not_tell_apart_are_named_by_id() -> None:

@@ -1,5 +1,5 @@
 """
-Draw inputs of a run's deck: one, or several of one kind compared in one figure.
+Draw inputs of a run's deck: one, or one attribute of several nodes of a type compared in one figure.
 
 A Curve is y against x, a Forecast y against time, a Surface or a Timetable a heatmap, a Variable or a number its value,
 an expression its value over the run's time steps or its one value, and every input has a table view. A calculator is a
@@ -7,8 +7,10 @@ bare table, so the axis of its values is named after the attribute holding it. T
 writes it where Navigate keeps it public, and says what Navigate applies on top: a Surface's or Timetable's values are
 read through the calculator, its multiplier, addition and bounds applied.
 
-Inputs of one kind share a figure: values over time are lines on one time axis, Curves lines against x, and single values
-bars, while inputs with no figure, such as choices, share a table. A single value joins values over time or Curves as a
+Inputs compared are one attribute of nodes of one type, TradeGrowth of two Fleets, or items of one attribute or command,
+set_fuel_price of two fuels: they mean one thing, in one unit. Inputs of one kind share a figure: values over time are
+lines on one time axis, Curves lines against x, and single values bars, while inputs with no figure, such as choices,
+share a table. A single value joins values over time or Curves as a
 line at its value, as Navigate reads a number in place of a calculator. A Surface or a Timetable is drawn alone.
 """
 
@@ -121,9 +123,9 @@ def _compared(inputs: list[Input]) -> str:
     """
     Say how inputs share a figure, as the kind of each says: value, time, x, grid, or none for one with no figure.
 
-    Single values and inputs with no figure share a table, and single values alone a figure, of bars. A single value
-    joins values over time or Curves as a line at its value. A Surface or a Timetable is drawn alone. Any other mix
-    is refused, saying why.
+    Only one attribute of nodes of one type, or items of it, are compared. Single values and inputs with no figure share a
+    table, and single values alone a figure, of bars. A single value joins values over time or Curves as a line at its
+    value. A Surface or a Timetable is drawn alone. Any other mix is refused, saying why.
     """
     if not inputs:
         raise InputsError("Name an input to draw")
@@ -132,6 +134,11 @@ def _compared(inputs: list[Input]) -> str:
 
     if len(inputs) == 1:
         return kinds[0]
+
+    attributes = list(dict.fromkeys(_compared_as(row) for row, _ in inputs))
+
+    if len(attributes) > 1:
+        raise InputsError(f"Only one attribute of nodes of one type can be compared: these are {_and(attributes)}")
 
     if "grid" in kinds:
         raise InputsError("A Surface or a Timetable is drawn alone: it cannot be compared with another input")
@@ -146,6 +153,13 @@ def _compared(inputs: list[Input]) -> str:
         raise InputsError(f"These inputs cannot share a figure: {', '.join(names[:-1])} and {names[-1]}")
 
     return drawn[0]
+
+
+def _compared_as(row: Row) -> str:
+    """Name the attribute an input is, by the type of node holding it, Fleet TradeGrowth; a node's row by its own name."""
+    holder, _, path = row["id"].partition("/")
+
+    return f"{holder.split(':', 1)[0]} {path.split('/', 1)[0]}" if path else _name(row)
 
 
 def _kind(leaf: Leaf | None) -> str:
