@@ -50,6 +50,9 @@ SURFACE = {
     "z": [[0.5, 1.6], [0.8, 2.3]],
     "interpolate": "LINEAR",
 }
+LOAD_B = row("Vessel:vessel_methanol/PropulsionLoad", "PropulsionLoad", "calculator", "Surface", "surface_strict")
+LOAD_C = row("Vessel:vessel_ammonia/PropulsionLoad", "PropulsionLoad", "calculator", "Surface", "surface_load")
+SURFACE_B = {**SURFACE, "name": "surface_strict", "x": [0.0, 30.0], "z": [[0.0, 20.0], [0.0, 28.0]]}
 
 
 @pytest.mark.parametrize(
@@ -118,6 +121,40 @@ def test_a_point_names_its_value_in_full_and_one_with_none_is_a_hole() -> None:
     assert figure.data[0].text[0][0] == "x: 6.5<br>y: 0<br>PropulsionLoad: 0.30000000000000004"
     assert figure.data[0].text[1][1].endswith("PropulsionLoad: 2")  # as the table view spells 2.0
     assert list(figure.data[1].z) == [0.1 + 0.2, 0.8, 2.0]
+
+
+@NEEDS_NUMPY
+def test_two_surfaces_compared_share_a_box_the_second_paler_and_see_through() -> None:
+    figure = input_figures.build([(LOAD, SURFACE), (LOAD_B, SURFACE_B)], STYLE)
+    first, _, second, second_points = figure.data
+
+    assert [trace.type for trace in figure.data] == ["surface", "scatter3d", "surface", "scatter3d"]
+    assert (first.opacity, first.showscale) == (None, True)
+    assert (second.opacity < 1, second.showscale) == (True, False)
+    assert first.colorscale[0][1] == "rgb(0,104,55)" != second.colorscale[0][1]  # the second's colours paler
+    assert (first.cmin, first.cmax) == (second.cmin, second.cmax) == (0.0, 28.0)  # a colour is one value on either
+    assert [first.name, second.name] == ["Vessel vessel_oil", "Vessel vessel_methanol"]
+    assert figure.layout.showlegend
+    assert second_points.legendgroup == second.name  # the legend hides a surface's points too
+    assert second.text[0][1] == "Vessel vessel_methanol<br>x: 30<br>y: 0<br>PropulsionLoad: 20"
+    assert figure.layout.meta["title"] == "PropulsionLoad of Vessel vessel_oil vs Vessel vessel_methanol"
+    assert figure.layout.meta["colors"] == {}  # their colours are their values', so the tree marks none
+
+
+def test_surfaces_compared_share_a_table_of_their_points() -> None:
+    csv, _ = input_figures.table([(LOAD, SURFACE), (LOAD_B, SURFACE_B)])
+
+    assert csv.splitlines() == [
+        "x,y,Vessel vessel_oil,Vessel vessel_methanol",
+        "0.0,0.0,,0.0",
+        "0.0,1.0,,0.0",
+        "6.5,0.0,0.5,",
+        "6.5,1.0,0.8,",
+        "10.5,0.0,1.6,",
+        "10.5,1.0,2.3,",
+        "30.0,0.0,,20.0",
+        "30.0,1.0,,28.0",
+    ]
 
 
 def test_a_number_shows_its_value() -> None:
@@ -365,7 +402,12 @@ def test_one_input_has_no_colours_to_mark() -> None:
             "Only one attribute of nodes of one type can be compared: these are Vessel LeadTime and Plant LeadTime",
         ),
         ([(FUEL_PRICE_B, None), (HANDLING_COST_B, None)], "these are Port set_fuel_price and Port set_handling_cost"),
-        ([(LOAD, SURFACE), (CURVE_ROW_LNG, CURVE)], "A Surface or a Timetable is drawn alone"),
+        ([(LOAD, SURFACE), (CURVE_ROW_LNG, CURVE)], "A Surface or a Timetable can be compared only with another Surface"),
+        ([(LOAD, SURFACE), (LOAD_B, SURFACE_B), (LOAD_C, SURFACE)], "Two Surfaces or Timetables can be compared at a time"),
+        (
+            [(LOAD, SURFACE), (LOAD_B, {**SURFACE_B, "node_type": "Timetable", "dates": ["2025-01-01", "2055-01-01"]})],
+            "A Surface and a Timetable cannot share a figure: one is against x, the other against dates",
+        ),
         ([(TRADE_GROWTH, FORECAST), (TRADE_GROWTH_B, CURVE)], "cannot share a figure: values over time and curves against x"),
         (
             [(TRADE_GROWTH, FORECAST), (TRADE_GROWTH_B, {**CURVE, "shape": "text", "text": "x"})],

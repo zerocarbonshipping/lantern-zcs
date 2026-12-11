@@ -11,8 +11,9 @@ multiplier, addition and bounds applied.
 Inputs compared are one attribute of nodes of one type, TradeGrowth of two Fleets, or items of one attribute or command,
 set_fuel_price of two fuels: they mean one thing, in one unit. Inputs of one kind share a figure: values over time are
 lines on one time axis, Curves lines against x, and single values bars, while inputs with no figure, such as choices,
-share a table. A single value joins values over time or Curves as a
-line at its value, as Navigate reads a number in place of a calculator. A Surface or a Timetable is drawn alone.
+share a table. A single value joins values over time or Curves as a line at its value, as Navigate reads a number in
+place of a calculator. Two Surfaces, or two Timetables, share a box in 3D on one scale of colours: the first in its
+colours, the second paler and see-through, the first showing through it.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 import plotly.graph_objects as go
+from plotly.colors import find_intermediate_color, get_colorscale
 
 from lantern.inputs import InputsError, split_id
 
@@ -35,9 +37,11 @@ VIEWS = {"figure": "Figure", "table": "Table"}
 # how Plotly draws a line between points, by how Navigate reads between them
 _LINE_SHAPES = {"LINEAR": "linear", "PREVIOUS": "hv", "NEXT": "vh", "NEAREST": "hvh", "NEAREST_UP": "hvh"}
 _SCALE = "RdYlGn_r"  # a surface's colours, as a traditional surface's: green its lowest value, yellow, red its highest
-_POINT = "#414141"  # the colour of a surface's points
+# the second surface compared: its colours halfway to white, and see-through
+_PALE, _SEE_THROUGH = 0.5, 0.55
+_POINTS = ("#414141", "#8c8c8c")  # the colour of the points of a surface, the first and the second compared
 # what inputs of a kind are, as a message of a mix that cannot share a figure names them; single values join any kind,
-# and a grid is refused before
+# and grids are compared only with one another, before
 _KINDS = {"none": "inputs with no figure", "time": "values over time", "x": "curves against x"}
 
 # an input as the page names it: its row, and what its figure needs, if it has one
@@ -74,6 +78,7 @@ def build(inputs: list[Input], style: Style, view: str | None = None) -> go.Figu
     # the page reads the views, the title and the note from meta, and the colour of each input compared, by id, to mark
     # the inputs in the tree with it
     compared = {row["id"]: color for (row, _), color in zip(inputs, colors, strict=True)} if len(inputs) > 1 else {}
+    compared = {} if kind == "grid" else compared  # surfaces are named in the legend, in the colours of their values
     figure.update_layout(
         template="plotly_white",
         font=style.font,
@@ -123,7 +128,7 @@ def _compared(inputs: list[Input]) -> str:
 
     Only one attribute of nodes of one type, or items of it, are compared. Single values and inputs with no figure share a
     table, and single values alone a figure, of bars. A single value joins values over time or Curves as a line at its
-    value. A Surface or a Timetable is drawn alone. Any other mix is refused, saying why.
+    value. Two Surfaces, or two Timetables, share a figure in 3D. Any other mix is refused, saying why.
     """
     if not inputs:
         raise InputsError("Name an input to draw")
@@ -139,7 +144,7 @@ def _compared(inputs: list[Input]) -> str:
         raise InputsError(f"Only one attribute of nodes of one type can be compared: these are {_and(attributes)}")
 
     if "grid" in kinds:
-        raise InputsError("A Surface or a Timetable is drawn alone: it cannot be compared with another input")
+        return _compared_grids(inputs, kinds)
 
     if set(kinds) <= {"none", "value"}:
         return "value"
@@ -150,6 +155,21 @@ def _compared(inputs: list[Input]) -> str:
         raise InputsError(f"These inputs cannot share a figure: {_and([_KINDS[kind] for kind in drawn])}")
 
     return drawn[0]
+
+
+def _compared_grids(inputs: list[Input], kinds: list[str]) -> str:
+    """Say grids share a figure, two Surfaces or two Timetables; refuse any other mix, or a third, saying why."""
+    if kinds != ["grid"]:
+        raise InputsError("A Surface or a Timetable can be compared only with another Surface or Timetable")
+
+    # the second is see-through over the first; a third would hide both
+    if len(inputs) > 2:
+        raise InputsError("Two Surfaces or Timetables can be compared at a time")
+
+    if len({"dates" in leaf for _, leaf in inputs if leaf is not None}) > 1:
+        raise InputsError("A Surface and a Timetable cannot share a figure: one is against x, the other against dates")
+
+    return "grid"
 
 
 def _compared_as(row: Row) -> str:
@@ -189,10 +209,10 @@ def _figure(drawn: list[tuple[Row, Leaf]], kind: str, colors: list[str]) -> go.F
 
         return figure
 
-    first = drawn[0][1]
+    grids = [leaf for _, leaf in drawn if leaf["shape"] == "grid"]
 
-    if first["shape"] == "grid":  # drawn alone
-        return _surface(first, label)
+    if grids:  # all of them
+        return _surfaces(grids, names if len(grids) > 1 else None, label)
 
     span = _span([leaf for _, leaf in drawn])
     traces = [_trace(leaf, name, color, span) for (_, leaf), name, color in zip(drawn, names, colors, strict=True)]
@@ -219,20 +239,44 @@ def _trace(leaf: Leaf, name: str, color: str, span: tuple[Any, Any] | None) -> A
     return go.Indicator(mode="number", value=value)
 
 
-def _surface(leaf: GridLeaf, label: str | None) -> go.Figure:
+def _surfaces(leaves: list[GridLeaf], names: list[str] | None, label: str | None) -> go.Figure:
     """
-    Draw a Surface's or a Timetable's table as a surface in 3D to turn, each point marked and named with its exact value.
+    Draw Surfaces' or Timetables' tables as surfaces in 3D to turn, each point marked and named with its exact value.
 
-    A point under the pointer names itself, as does the surface, by the point nearest. Navigate reads between points
-    linearly, or takes the nearest point's value: then the surface is steps, each point's value holding halfway to the
-    next.
+    A point under the pointer names itself, as does a surface, by the point nearest. Two compared, each named, share one
+    scale of colours, a colour one value on either: the first in its colours, the second paler and see-through.
+    """
+    axes = ("Date" if "dates" in leaves[0] else "x", "y", label or "z")
+    values = [value for leaf in leaves for line in leaf["z"] for value in line if value is not None]
+    scale = {"cmin": min(values), "cmax": max(values)} if values else {}
+    figure = go.Figure(
+        [trace for i, leaf in enumerate(leaves) for trace in _surface(leaf, names[i] if names else None, axes, i, scale)]
+    )
+    # the camera a step further back than Plotly's, the box whole in the figure
+    figure.update_scenes(
+        xaxis_title_text=axes[0],
+        yaxis_title_text=axes[1],
+        zaxis_title_text=axes[2],
+        camera_eye={"x": 1.6, "y": 1.6, "z": 1.1},
+    )
+    figure.update_layout(margin={"l": 0, "r": 0, "b": 0}, showlegend=bool(names), legend={"orientation": "h", "y": 1})
+
+    return figure
+
+
+def _surface(leaf: GridLeaf, name: str | None, axes: tuple[str, str, str], i: int, scale: dict[str, float]) -> list[Any]:
+    """
+    Draw one table as a surface and its points: the first, or one alone, in its colours, the second paler, see-through.
+
+    Navigate reads between points linearly, or takes the nearest point's value: then the surface is steps, each point's
+    value holding halfway to the next. A surface compared, named, shows in the legend with its points, a click there
+    hiding both.
     """
     import numpy as np  # with Navigate
 
     x, y, z = _x(leaf), leaf["y"], leaf["z"]
-    names = ("Date" if "dates" in leaf else "x", "y", label or "z")
     text = [
-        [_named(names, (at_x, at_y, value)) for at_x, value in zip(x, line, strict=True)]
+        [_named(name, axes, (at_x, at_y, value)) for at_x, value in zip(x, line, strict=True)]
         for at_y, line in zip(y, z, strict=True)
     ]
 
@@ -241,40 +285,44 @@ def _surface(leaf: GridLeaf, label: str | None) -> go.Figure:
     else:
         (xs, of_x), (ys, of_y) = (x, list(range(len(x)))), (y, list(range(len(y))))
     points = [(at_x, at_y, z[i][j], text[i][j]) for i, at_y in enumerate(y) for j, at_x in enumerate(x) if z[i][j] is not None]
-    figure = go.Figure(
-        [
-            go.Surface(
-                x=xs,
-                y=ys,
-                z=[[z[i][j] for j in of_x] for i in of_y],
-                # Plotly keeps a grid of text as an array only
-                text=np.array([[text[i][j] for j in of_x] for i in of_y], dtype=object),
-                hoverinfo="text",
-                colorscale=_SCALE,
-                colorbar_title_text=label,
-            ),
-            go.Scatter3d(
-                x=[point[0] for point in points],
-                y=[point[1] for point in points],
-                z=[point[2] for point in points],
-                text=[point[3] for point in points],
-                hoverinfo="text",
-                mode="markers",
-                marker={"size": 3, "color": _POINT},
-                showlegend=False,
-            ),
-        ]
-    )
-    # the camera a step further back than Plotly's, the box whole in the figure
-    figure.update_scenes(
-        xaxis_title_text=names[0],
-        yaxis_title_text=names[1],
-        zaxis_title_text=names[2],
-        camera_eye={"x": 1.6, "y": 1.6, "z": 1.1},
-    )
-    figure.update_layout(margin={"l": 0, "r": 0, "b": 0})
+    second = i > 0
+    group = {"name": name, "legendgroup": name}
 
-    return figure
+    return [
+        go.Surface(
+            x=xs,
+            y=ys,
+            z=[[z[i][j] for j in of_x] for i in of_y],
+            # Plotly keeps a grid of text as an array only
+            text=np.array([[text[i][j] for j in of_x] for i in of_y], dtype=object),
+            hoverinfo="text",
+            colorscale=_pale(_SCALE) if second else _SCALE,
+            opacity=_SEE_THROUGH if second else None,
+            showscale=not second,
+            colorbar_title_text=axes[2],
+            showlegend=name is not None,
+            **group,
+            **scale,
+        ),
+        go.Scatter3d(
+            x=[point[0] for point in points],
+            y=[point[1] for point in points],
+            z=[point[2] for point in points],
+            text=[point[3] for point in points],
+            hoverinfo="text",
+            mode="markers",
+            marker={"size": 3, "color": _POINTS[i]},
+            showlegend=False,
+            **group,
+        ),
+    ]
+
+
+def _pale(scale: str) -> list[list[Any]]:
+    """Return a named scale of colours, each colour halfway to white."""
+    white = "rgb(255, 255, 255)"
+
+    return [[at, find_intermediate_color(color, white, _PALE, colortype="rgb")] for at, color in get_colorscale(scale)]
 
 
 def _steps(values: list[Any]) -> tuple[list[Any], list[int]]:
@@ -303,9 +351,11 @@ def _steps(values: list[Any]) -> tuple[list[Any], list[int]]:
     return steps, of
 
 
-def _named(names: tuple[str, str, str], values: tuple[Any, Any, Any]) -> str:
-    """Name a point of a table by its x, y and value, each in full, for its hover text."""
-    return "<br>".join(f"{html.escape(name)}: {_exact(value)}" for name, value in zip(names, values, strict=True))
+def _named(name: str | None, axes: tuple[str, str, str], values: tuple[Any, Any, Any]) -> str:
+    """Name a point of a table by its x, y and value, each in full, for its hover text; first the input's name, if any."""
+    lines = [f"{html.escape(axis)}: {_exact(value)}" for axis, value in zip(axes, values, strict=True)]
+
+    return "<br>".join([html.escape(name), *lines] if name else lines)
 
 
 def _exact(value: object) -> str:
@@ -331,8 +381,8 @@ def _table(inputs: list[Input], kind: str) -> tuple[list[str], list[list[object]
     Return a table's header and columns.
 
     One input's are its calculator's points or its value. Several values over time or against x share a column of
-    dates or x, with a column each, blank where one has no point and a single value at every one. Several of any other
-    kind are a row each.
+    dates or x, with a column each, blank where one has no point and a single value at every one; Surfaces or
+    Timetables columns of x, or dates, and y. Several of any other kind are a row each.
     """
     if len(inputs) == 1:
         return _table_of(*inputs[0])
@@ -341,6 +391,14 @@ def _table(inputs: list[Input], kind: str) -> tuple[list[str], list[list[object]
 
     if kind == "value":
         return ["Input", "Value"], [list(names), [_value(row, leaf) for row, leaf in inputs]]
+
+    if kind == "grid":
+        grids = [_grid(leaf) for _, leaf in inputs if leaf is not None and leaf["shape"] == "grid"]
+        points = sorted({point for grid in grids for point in grid})
+        by_point: list[list[object]] = [[at_x for at_x, _ in points], [at_y for _, at_y in points]]
+        by_point += [[grid.get(point) for point in points] for grid in grids]
+
+        return ["Date" if any("dates" in leaf for _, leaf in inputs if leaf) else "x", "y", *names], by_point
 
     points = [_points(leaf) for _, leaf in inputs]
     keys = sorted({key for series in points for key in series if key is not None})
@@ -400,6 +458,16 @@ def _points(leaf: Leaf | None) -> dict[Any, float | None]:
         return {}
 
     return dict(zip(_x(leaf), leaf["y"], strict=True))
+
+
+def _grid(leaf: GridLeaf) -> dict[tuple[Any, Any], float | None]:
+    """Map a table's points, x or its dates over time, and y, to its values."""
+    return {
+        (at_x, at_y): value
+        for at_y, line in zip(leaf["y"], leaf["z"], strict=True)
+        for at_x, value in zip(_x(leaf), line, strict=True)
+        if at_x is not None and at_y is not None
+    }
 
 
 def _x(leaf: SeriesLeaf | GridLeaf) -> list[Any]:
