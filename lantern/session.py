@@ -64,10 +64,15 @@ class Session:
         self.refresh()
 
     def add(self, content: bytes, name: str) -> None:
-        """Load a results file added on the page, in place of a loaded one of the same name."""
+        """
+        Load a results file added on the page, in place of a loaded one of the same name.
+
+        Its run may be of a deck changed since it was read, so the deck is read again, as a refresh does.
+        """
         self.files[name] = results.load(content, name, self.config.plots)
         self.uploads[name] = content
         self._cache.clear()
+        self._decks.clear()
 
     def refresh(self) -> None:
         """
@@ -269,13 +274,22 @@ class Session:
 
 def _notes(path: Path, deck: Inputs, made: dict[str, Any]) -> list[dict[str, object]]:
     """
-    Say how a run's deck was read: from disk now, while the run was made when its metadata says.
+    Say how a run's deck was read: from disk now, while the run was made when its metadata says, and as the run starts.
 
     The notes warn of files the deck read that were written after the run, of a deck of another name than the run's and
     of a run made by another Navigate.
     """
     created = str(made.get("created", ""))[:10]
     notes = [_note(f"Read from {path} as it is on disk now" + (f"; the run was made {created}" if created else ""))]
+
+    if len(deck.dates) > 1:
+        notes.append(
+            _note(
+                f"The inputs as the run starts, on {deck.dates[0]}, the deck's Start events applied; its events at "
+                f"later dates, to {deck.dates[-1]}, are not applied here"
+            )
+        )
+
     written = _written_after(deck.files, made.get("created"))
 
     if written:

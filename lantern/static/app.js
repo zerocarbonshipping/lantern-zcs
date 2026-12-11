@@ -54,7 +54,9 @@ async function upload(list) {
   }
 
   $("message").textContent = errors.join(" ");
-  if (state) await load(state);
+  if (!state) return;
+  forgetTree(); // a run added may be of a deck changed since, which the server reads again
+  await load(state);
 }
 
 async function check() {
@@ -242,7 +244,7 @@ $("theme").onchange = (e) => setTheme(e.target.value);
 systemDark.onchange = () => setTheme($("theme").querySelector(":checked").value);
 $("view").onchange = (e) => (side === "inputs" ? redrawInput(e.target.value) : show(current, e.target.value));
 $("panel").onchange = (e) => show(current, $("view").value, e.target.value || null);
-window.onkeydown = (e) => { if (e.key === "Escape" && $("panel").value) show(current, $("view").value); };
+window.onkeydown = (e) => { if (e.key === "Escape" && side === "outputs" && $("panel").value) show(current, $("view").value); };
 $("refresh").onclick = async (e) => {
   e.target.disabled = true;
   forgetTree(); // the deck too is read again

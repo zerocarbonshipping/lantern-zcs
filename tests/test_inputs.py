@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 import pytest
 
+from lantern import input_figures
 from lantern.inputs import ROOT_TYPES, Inputs, InputsError, Row, _command_attribute, _snake, _text
 from lantern.server import make_server
 from lantern.session import Session
@@ -269,6 +270,15 @@ def test_a_number_is_drawn_from_its_value(coverage: Inputs) -> None:
     assert coverage.leaf(row["id"]) == {"id": row["id"], "node_type": None, "shape": "value", "value": 2.0}
 
 
+def test_a_variable_is_its_value_as_written_and_as_applied(example: Inputs) -> None:
+    row_id = "Converter:propulsion_ice_oil_container_15000_teu/PowerCapacity"
+    leaf = example.leaf(row_id)
+    csv, _ = input_figures.table([(example.row(row_id), leaf)])
+
+    assert (leaf["shape"], leaf["node_type"], leaf.get("written"), leaf["value"]) == ("value", "Variable", 72.6, 72.6)
+    assert csv == "Value as written,Value applied\n72.6,72.6\n"
+
+
 def test_a_leaf_through_an_attribute_is_the_calculator_it_references(example: Inputs) -> None:
     row = _row(example.children("Vessel:mainline_oil"), "PropulsionLoad")
 
@@ -286,7 +296,18 @@ def test_rows_and_leaves_are_strict_json(example: Inputs) -> None:
 
 
 @pytest.mark.parametrize(
-    "row_id", ["Vessel:nowhere", "Fleet:fleet_a/Nothing", "Fleet:fleet_a/Vessels/7", "Fleet:fleet_a/Vessels/x"]
+    "row_id",
+    [
+        "Vessel:nowhere",
+        "Fleet:fleet_a/Nothing",
+        "Fleet:fleet_a/Vessels/7",
+        "Fleet:fleet_a/Vessels/x",
+        # an item has one id: Python reads each of these as a number, and some as 0
+        "Fleet:fleet_a/Vessels/00",
+        "Fleet:fleet_a/Vessels/-0",
+        "Fleet:fleet_a/Vessels/\N{SUPERSCRIPT TWO}",
+        "Fleet:fleet_a/Vessels/\N{ARABIC-INDIC DIGIT ZERO}",
+    ],
 )
 def test_an_id_not_in_the_deck_is_an_inputs_error(coverage: Inputs, row_id: str) -> None:
     with pytest.raises(InputsError, match=r"is not an input of attribute_coverage\.nav"):
@@ -307,6 +328,51 @@ def test_a_deck_navigate_cannot_read_is_an_inputs_error(tmp_path: Path) -> None:
 
     with pytest.raises(InputsError, match="Navigate cannot read the deck"):
         Inputs(tmp_path / "missing.nav")
+
+    deck.write_bytes("DEFINE\n".encode("utf-16"))
+
+    with pytest.raises(InputsError, match=r"Navigate cannot read the deck .*: UnicodeDecodeError"):
+        Inputs(deck)
+
+
+@pytest.fixture(scope="module")
+def refused(tmp_path_factory: pytest.TempPathFactory) -> Inputs:
+    """attribute_coverage, with values Navigate reads but refuses to evaluate: an infinite Variable, and expressions."""
+    assert REPO is not None
+    folder = tmp_path_factory.mktemp("refused")
+    shutil.copytree((REPO / COVERAGE).parent, folder, dirs_exist_ok=True)
+    calculators, policy = folder / "includes" / "nav_calculators.inc", folder / "includes" / "nav_policy.inc"
+    calculators.write_text(
+        calculators.read_text().replace('"var_remedial" {\n\tValue = 100', '"var_remedial" {\n\tValue = INF')
+    )
+    lines = policy.read_text().splitlines()
+    regulations = [i for i, line in enumerate(lines) if line.startswith("\tRemedialCost = ") and "(" not in line]
+
+    for i, expression in zip(regulations, ['Variable("var_shore_transfer") / 0', "10 ** 400", "(0 - 1) ** 0.5"], strict=True):
+        lines[i] = f"\tRemedialCost = <{expression}>"
+
+    policy.write_text("\n".join(lines))
+
+    return Inputs(folder / Path(COVERAGE).name, REPO / "assumptions")
+
+
+def test_a_variable_navigate_refuses_is_an_inputs_error(refused: Inputs) -> None:
+    with pytest.raises(InputsError, match=r'Navigate refuses this input: Variable\("var_remedial"\): must be finite'):
+        refused.leaf("Variable:var_remedial")
+
+
+def test_an_expression_navigate_refuses_to_evaluate_is_its_text(refused: Inputs) -> None:
+    """A division by zero, an overflow and a complex power: Navigate reads each, and refuses its value."""
+    leaves = [
+        refused.leaf(f"Regulation:{name}/RemedialCost")
+        for name in ("reg_intensity_unregulated", "reg_transport", "reg_transport_actual")
+    ]
+
+    assert [(leaf["shape"], leaf.get("text")) for leaf in leaves] == [
+        ("text", 'Variable("var_shore_transfer") / 0'),
+        ("text", "10 ** 400"),
+        ("text", "(0 - 1) ** 0.5"),
+    ]
 
 
 # --- search ---------------------------------------------------------------------------------------------------------------
@@ -393,6 +459,62 @@ def test_the_types_a_search_narrows_to_are_the_decks(coverage: Inputs) -> None:
     assert (types["Fleet"], types["Vessel"], sum(types.values())) == (2, 4, len(coverage._nodes))
 
 
+@pytest.fixture(scope="module")
+def odd(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """attribute_coverage with fleet_b named as a deck may name a node: a slash, a colon, a space, letters beyond ASCII."""
+    assert REPO is not None
+    folder = tmp_path_factory.mktemp("odd")
+    shutil.copytree((REPO / COVERAGE).parent, folder, dirs_exist_ok=True)
+
+    for include in (folder / "includes").glob("*.inc"):
+        include.write_text(include.read_text().replace('"fleet_b"', '"fleet/b: ø 船"'))
+
+    return folder / Path(COVERAGE).name
+
+
+def test_a_node_named_with_any_character_a_deck_allows_unfolds_draws_and_downloads(odd: Path, single: Path) -> None:
+    """A slash parts an id's steps, so a name's is escaped; a header holds Latin-1 only, so a download's name is quoted."""
+    assert REPO is not None
+    server = make_server(Session([single], odd, REPO / "assumptions"), 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}/api/inputs"
+    odd_id, trade_growth = "Fleet:fleet%2Fb: ø 船", f"id={quote('Fleet:fleet_a/TradeGrowth')}"
+
+    def get(path: str) -> Any:
+        return urllib.request.urlopen(base + path, timeout=60)
+
+    try:
+        fleets = json.loads(get("/children?run=attribute_coverage&id=Fleet").read())
+        children = json.loads(get(f"/children?run=attribute_coverage&id={quote(odd_id)}").read())
+        compared = f"run=attribute_coverage&{trade_growth}&id={quote(odd_id + '/TradeGrowth')}"
+        figure = json.loads(get(f"/figure?{compared}").read())
+        table = get(f"/table.csv?{compared}")
+        found = json.loads(get(f"/search?run=attribute_coverage&q={quote('船')}").read())
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert [row["id"] for row in fleets] == ["Fleet:fleet_a", odd_id]
+    assert children[0]["id"] == f"{odd_id}/Vessels"
+    assert figure["layout"]["meta"]["title"] == "TradeGrowth of Fleet fleet_a vs Fleet fleet/b: ø 船"
+    assert table.headers["Content-Disposition"] == (
+        'attachment; filename="TradeGrowth of Fleet fleet_a vs Fleet fleet b: _ _.csv"; '
+        "filename*=UTF-8''TradeGrowth%20of%20Fleet%20fleet_a%20vs%20Fleet%20fleet%20b%3A%20%C3%B8%20%E8%88%B9.csv"
+    )
+    assert table.read().decode().startswith("Date,Fleet fleet_a,Fleet fleet/b: ø 船\n2025-01-01,0.03,0.03\n")
+    assert [hit["row"]["id"] for hit in found["hits"]] == [odd_id]
+
+
+def test_the_inputs_of_a_horizon_study_are_not_shown_yet(compiled: Path) -> None:
+    assert REPO is not None
+    session = Session([compiled], REPO / COVERAGE, REPO / "assumptions")
+
+    assert session.inputs(session.runs[:1])["message"] == "The inputs of a Horizon study's runs are not shown yet"
+
+    with pytest.raises(InputsError, match="Horizon"):
+        session.input_search(session.runs[:1], "capex", None)
+
+
 def test_the_output_side_never_imports_navigate() -> None:
     """Lantern without Navigate installed still shows results: only reading a deck imports it."""
     code = "import sys, lantern.__main__, lantern.inputs, lantern.server, lantern.session; print('navigate' in sys.modules)"
@@ -418,6 +540,11 @@ def test_the_input_side_shows_the_tree_of_the_selected_run(session: Session) -> 
     assert [row["label"] for row in state["roots"]] == list(ROOT_TYPES)  # type: ignore[attr-defined]
     assert state["types"]["Fleet"] == 2  # type: ignore[index]
     assert "as it is on disk now; the run was made 2026-" in state["notes"][0]["text"]  # type: ignore[index]
+    assert state["notes"][1] == {  # type: ignore[index]
+        "text": "The inputs as the run starts, on 2024-01-01, the deck's Start events applied; its events at later "
+        "dates, to 2034-01-01, are not applied here",
+        "warning": False,
+    }
 
 
 @pytest.mark.parametrize(("runs", "message"), [([], "Select one run to see its inputs"), (["a", "b"], "Select one run")])
@@ -452,6 +579,33 @@ def test_files_written_after_the_run_are_a_warning(single: Path, tmp_path: Path)
         f"{datetime.fromtimestamp(made + 86400, UTC).date()}: the run may have read other inputs than these",
         "warning": True,
     } in after  # type: ignore[operator]
+
+
+def test_a_run_added_on_the_page_reads_the_deck_again(single: Path, tmp_path: Path) -> None:
+    """It may be of a deck changed since the deck was read, as a refresh's may: a file written since then says so."""
+    assert REPO is not None
+    shutil.copytree((REPO / COVERAGE).parent, tmp_path, dirs_exist_ok=True)
+    session = Session([single], tmp_path / "attribute_coverage.nav")
+    made = datetime.fromisoformat(str(session.files["attribute_coverage"].provenance["created"])).timestamp()
+
+    for path in tmp_path.rglob("*"):
+        os.utime(path, (made - 86400, made - 86400))
+
+    def warned() -> bool:
+        return any(note["warning"] for note in session.inputs(["attribute_coverage"])["notes"])  # type: ignore[attr-defined]
+
+    assert not warned()
+    os.utime(tmp_path / "includes" / "nav_fuel.inc", (made + 86400, made + 86400))
+    assert not warned()  # the deck as read
+    session.add(single.read_bytes(), "attribute_coverage")
+    assert warned()
+
+
+def test_the_inputs_are_as_the_run_starts_its_start_events_applied(coverage: Inputs) -> None:
+    """attribute_coverage's Start block takes vessel_ammonia from fleet_b, which the deck's Fleet block allowed."""
+    rows = coverage.children("Fleet:fleet_b/set_allow_vessel")
+
+    assert [(row["label"], row["preview"]) for row in rows] == [("vessel_methanol", "TRUE"), ("vessel_ammonia", "FALSE")]
 
 
 def test_a_figure_and_a_table_of_an_input(session: Session) -> None:

@@ -176,6 +176,14 @@ def test_an_expression_lantern_does_not_evaluate_is_its_text() -> None:
     assert (figure.data[0].type, figure.layout.meta["note"]) == ("table", '<Curve("c") * 2>, not evaluated here')
 
 
+def test_what_navigate_applies_on_top_of_a_table_is_noted() -> None:
+    leaf = {**FORECAST, "multiplier": 2.0, "addition": 0.5, "bounds": [None, 3.0]}
+
+    assert input_figures.build([(TRADE_GROWTH, leaf)], STYLE).layout.meta["note"] == (
+        "Navigate applies addition 0.5, then multiplier 2.0, then bounds -∞ to 3.0"
+    )
+
+
 @pytest.mark.parametrize(
     ("input_row", "title"),
     [

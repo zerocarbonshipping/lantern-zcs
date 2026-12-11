@@ -87,8 +87,10 @@ viewer to the selected run's inputs: its deck, read by Navigate's own parser
 with the run's placeholder values, as a tree that starts at Navigate's root
 types (Emission, Fleet, Fuel, Levy, Producer, Regulation) and unfolds one row
 at a time, so a full scenario stays quick. A node unfolds into the attributes
-and commands its deck sets, a reference into the node it names, a list into its
-items and an expression into its calculators.
+and commands that have a value, from its deck or Navigate's default, a reference
+into the node it names, a list into its items and an expression into its
+calculators. The inputs are those the run starts with: the deck's Start events
+apply, as in a run, and its events at later dates do not, as the page notes.
 
 A click draws the input, with the toolbar and modebar of an output plot: a
 Curve as y against x, a Forecast over time, a Surface or Timetable as a heatmap

@@ -2,17 +2,18 @@
 Read a run's deck with Navigate's parser, as a tree the page unfolds one row at a time.
 
 The tree starts at the node types nothing references, Navigate's root types. A node unfolds into a row per attribute
-its deck sets and a row per command it uses. A row unfolds into what its value holds: the attributes of the node it
-references, the items of a list, the calculators of an expression or the entries of a command. A calculator is a leaf:
-the page plots it.
+with a value, its deck's or Navigate's default, and a row per command it uses. A row unfolds into what its value
+holds: the attributes of the node it references, the items of a list, the calculators of an expression or the entries
+of a command. A calculator is a leaf: the page plots it.
 
 Nodes are shared across a deck, so an id names what a row shows, not where it sits in the tree: a node is its type and
 name, `Vessel:feeder_oil`, an attribute that and its deck name, `Vessel:feeder_oil/PropulsionLoad`, and an item the
-attribute's id and its position, `Fleet:feeders/Vessels/0`.
+attribute's id and its position, `Fleet:feeders/Vessels/0`. A deck may name a node with any character but a quote: a
+slash in a name, which parts an id, is escaped as %2F, and a % as %25.
 
 Navigate is imported on the first deck read, never before, so the output side works without it installed; so is numpy,
 which comes with Navigate and is no dependency of Lantern's. The deck is read as it is on disk now, which the run may
-predate.
+predate, and its inputs are those a run starts with: its Start events apply, its events at later dates do not.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import numbers
 import re
 from contextlib import contextmanager
 from enum import Enum
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, TypedDict
 
@@ -67,6 +68,23 @@ class Row(TypedDict):
     preview: str | None
     expandable: bool
     plottable: bool
+
+
+class _Entry(NamedTuple):
+    """
+    A node, or an attribute or command it has, as a search reads it.
+
+    names are its node's type and name and its own, lower case, each on a line: a word, which holds no line break, is
+    part of one of them where it is part of names. own is the attribute's alone.
+    """
+
+    node: _Node
+    type: str
+    names: str
+    attribute: str | None = None
+    value: object = None
+    kind: str | None = None
+    own: str = ""
 
 
 class Hit(TypedDict):
@@ -176,8 +194,10 @@ class Inputs:
     """
     A deck read once by Navigate's parser, unfolded on demand.
 
-    The nodes are those a run of the deck builds: the parser drops every declaration no root type reaches. files are
-    the files the parser read, the deck first, each with the time it was last written, as POSIX seconds.
+    The nodes are those a run of the deck builds, as its first step reads them: the parser drops every declaration no
+    root type reaches, and the deck's Start events apply. Its events at later dates do not: dates are the dates a run
+    steps through, the start date first. files are the files the parser read, the deck first, each with the time it was
+    last written, as POSIX seconds.
     """
 
     def __init__(self, deck: Path, assumptions: Path | None = None, params: Mapping[str, str] | None = None) -> None:
@@ -191,8 +211,11 @@ class Inputs:
         try:
             with read.listening():
                 parser.read_deck(deck, data_dir=assumptions, params=params)
-        except (OSError, navigate.error) as e:
-            raise InputsError(f"Navigate cannot read the deck '{deck}': {e}") from e
+            # the deck's Start events, and those of its start date, apply before a run's first step, as a run applies them
+            parser.read_events(parser.dates[0])
+        except Exception as e:  # a deck can trip the parser up as well as be refused by it, which says why
+            why = e if isinstance(e, OSError | navigate.error) else f"{type(e).__name__}: {e}"
+            raise InputsError(f"Navigate cannot read the deck '{deck}': {why}") from e
 
         self.deck = deck
         self.files = {path: path.stat().st_mtime for path in dict.fromkeys([deck, *read.files]) if path.is_file()}
@@ -223,7 +246,7 @@ class Inputs:
 
     def search(self, text: str, node_type: str | None = None, limit: int = SEARCH_LIMIT) -> Found:
         """
-        Find nodes and the attributes and commands the deck sets on them by the words of text, in any case.
+        Find nodes, and the attributes and commands the tree shows of them, by the words of text, in any case.
 
         A node is found where each word is part of its type or its name; an attribute where each is part of its node's
         type, its node's name or its own name, one at least of its own, so that a node's name alone finds the node, not
@@ -231,32 +254,33 @@ class Inputs:
         Nodes come first, then attributes, each by type and name of their node.
         """
         words = text.lower().split()
-        nodes = sorted(self._by_type.get(node_type, []) if node_type else self._nodes.values(), key=_node_id)
 
         if not words and not node_type:
             return Found(hits=[], count=0)
 
-        def has(word: str, *names: str) -> bool:
-            return any(word in name.lower() for name in names)
-
-        found: list[tuple[_Node, str | None, object, str | None]] = [
-            (node, None, None, None) for node in nodes if all(has(w, node.type.value, node.name) for w in words)
-        ]
+        nodes, attributes = self._index
+        found = [e for e in nodes if node_type in {None, e.type} and all(w in e.names for w in words)]
         found += [
-            (node, name, value, kind)
-            for node in nodes
-            if words
-            for name, value, kind in _set(node)
-            if all(has(w, node.type.value, node.name, name) for w in words) and any(has(w, name) for w in words)
+            e
+            for e in attributes
+            if words and node_type in {None, e.type} and all(w in e.names for w in words) and any(w in e.own for w in words)
         ]
-        hits = [
-            Hit(row=_node_row(node, node.name), of=node.type.value)
-            if name is None
-            else Hit(row=_value_row(f"{_node_id(node)}/{name}", name, value, kind), of=f"{node.type.value} {node.name}")
-            for node, name, value, kind in found[:limit]
-        ]
+        hits = [_hit(e) for e in found[:limit]]
 
         return Found(hits=hits, count=len(found))
+
+    @cached_property
+    def _index(self) -> tuple[list[_Entry], list[_Entry]]:
+        """List what a search reads, once: the nodes, then the attributes and commands the tree shows of them, by node."""
+        nodes = sorted(self._nodes.values(), key=_node_id)
+        node_entries = [_Entry(node, node.type.value, f"{node.type.value}\n{node.name}".lower()) for node in nodes]
+        attribute_entries = [
+            _Entry(node, node.type.value, f"{node.type.value}\n{node.name}\n{name}".lower(), name, value, kind, name.lower())
+            for node in nodes
+            for name, value, kind in _set(node)
+        ]
+
+        return node_entries, attribute_entries
 
     def children(self, row_id: str) -> list[Row]:
         """Return the rows a row unfolds into; a leaf has none."""
@@ -289,13 +313,17 @@ class Inputs:
         A calculator's is its table, with the multiplier, addition and bounds Navigate applies; an expression's its text
         and value; a number's its value.
         """
+        navigate = _navigate()
         value = self._lookup(row_id)
 
-        if isinstance(value, _navigate().expression):
+        if isinstance(value, navigate.expression):
             return _expression_data(row_id, value, self.start, self.dates)
 
         if _is_node(value) and _is_calculator(value):
-            return _calculator_data(value, self.start)
+            try:
+                return _calculator_data(value, self.start)
+            except (navigate.error, ArithmeticError, ValueError) as e:
+                raise InputsError(f"Navigate refuses this input: {e}") from e
 
         if not _is_node(value) and _plain_kind(value) == "number":
             return ValueLeaf(id=row_id, node_type=None, shape="value", value=_number(value))
@@ -326,7 +354,8 @@ class Inputs:
         for step in steps:
             items = _items(value)
 
-            if not (step.isdigit() and int(step) < len(items)):
+            # an item has one id: its index in ASCII digits, not 01, nor a superscript or another script's digit
+            if not (step.isascii() and step.isdigit() and str(int(step)) == step and int(step) < len(items)):
                 raise InputsError(f"'{row_id}' is not an input of {self.deck.name}")
 
             label, value = items[int(step)]
@@ -378,12 +407,16 @@ class _FilesRead(logging.Handler):
 
 
 def _attribute_rows(node: _Node) -> list[Row]:
-    """List a row per attribute the deck sets, in the order Navigate declares them, then a row per command it uses."""
+    """List a row per attribute with a value, in the order Navigate declares them, then a row per command it uses."""
     return [_value_row(f"{_node_id(node)}/{name}", name, value, kind) for name, value, kind in _set(node)]
 
 
 def _set(node: _Node) -> Iterator[tuple[str, object, str | None]]:
-    """Yield what the deck sets on a node, lazily: each attribute with a value, then each command it uses, as kind command."""
+    """
+    Yield what a node has, lazily: each attribute with a value, then each command used, as kind command.
+
+    A value is the deck's or, where it sets none, Navigate's default; an attribute with neither is left out.
+    """
     for attribute in node.deck_attributes:
         value = getattr(node, _snake(attribute), None)
 
@@ -457,7 +490,7 @@ def _row(
 
 def _node_row(node: _Node, label: str, row_id: str | None = None, kind: str = "node") -> Row:
     """
-    Make the row of a node: a calculator plots, any other node unfolds if the deck sets anything on it.
+    Make the row of a node: a calculator plots, any other node unfolds if it has an attribute or command to show.
 
     The preview names the node where the label does not.
     """
@@ -565,8 +598,23 @@ def _is_calculator(node: _Node) -> bool:
     return node.type.value in CALCULATORS
 
 
+def _hit(entry: _Entry) -> Hit:
+    """Make the row a search found, with what the page shows beside it: a node's type, or the node of an attribute."""
+    node, node_type = entry.node, entry.type
+
+    if entry.attribute is None:
+        return Hit(row=_node_row(node, node.name), of=node_type)
+
+    row = _value_row(f"{_node_id(node)}/{entry.attribute}", entry.attribute, entry.value, entry.kind)
+
+    return Hit(row=row, of=f"{node_type} {node.name}")
+
+
 def _node_id(node: _Node) -> str:
-    return f"{node.type.value}:{node.name}"
+    """Name a node as an id does, Vessel:feeder_oil, a slash in its name escaped: an id's slashes part its steps."""
+    name = str(node.name).replace("%", "%25").replace("/", "%2F")
+
+    return f"{node.type.value}:{name}"
 
 
 # --- a calculator as data for a figure ---------------------------------------------------------------------------------
@@ -615,20 +663,26 @@ def _expression_data(row_id: str, expression: Any, start: np.datetime64, dates: 
     One over any other calculator, whose x is not time, gets only its text here, as does one Navigate refuses to
     evaluate.
     """
+    import numpy as np  # with Navigate
+
     navigate = _navigate()
     kinds = {node.type.value for node in expression.calculators.values()}
     about = _Leaf(id=row_id, node_type="Expression", text=repr(expression))
 
+    # Navigate refuses the value of a division by zero, an overflow or a power of a negative number: the text shows,
+    # and numpy's warning of the division stays out of the terminal
     try:
-        if kinds <= {"Variable"}:
-            return ValueLeaf(**about, shape="value", value=_number(expression.get()))
+        with np.errstate(all="ignore"):
+            if kinds <= {"Variable"}:
+                return ValueLeaf(**about, shape="value", value=_number(expression.get()))
 
-        if kinds <= {"Forecast", "Variable"}:
-            years = navigate.dates_to_years(dates, start)
-            x, y = _numbers(years), _numbers(expression.get(years))
-            return SeriesLeaf(**about, shape="series", x=x, y=y, interpolate="PREVIOUS", dates=[str(d) for d in dates])
+            if kinds <= {"Forecast", "Variable"}:
+                years = navigate.dates_to_years(dates, start)
+                x, y = _numbers(years), _numbers(expression.get(years))
+                dated = [str(d) for d in dates]
+                return SeriesLeaf(**about, shape="series", x=x, y=y, interpolate="PREVIOUS", dates=dated)
 
-    except (navigate.error, ValueError):
+    except (navigate.error, ArithmeticError, TypeError, ValueError):
         pass
 
     return TextLeaf(**about, shape="text")

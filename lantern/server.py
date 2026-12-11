@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import traceback
 from functools import cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from plotly.offline import get_plotlyjs
 
@@ -56,13 +57,21 @@ class _Handler(BaseHTTPRequestHandler):
         self._answer(self._delete)
 
     def _answer(self, route: Callable[[str, dict[str, list[str]]], None]) -> None:
-        """Route a request by its path and query; an error the user can fix goes back to the page as its message."""
+        """
+        Route a request by its path and query; an error the user can fix goes back to the page as its message.
+
+        Any other is Lantern's: the page says so, and the terminal shows where, so that the page is not left waiting.
+        """
         url = urlparse(self.path)
 
         try:
             route(unquote(url.path), parse_qs(url.query))
         except (OSError, ResultsFileError, ConfigError, InputsError) as e:
             self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        except Exception as e:
+            traceback.print_exc()
+            message = f"Lantern failed: {type(e).__name__}: {e}. The terminal Lantern runs in shows where"
+            self._json({"error": message}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _get(self, path: str, params: dict[str, list[str]]) -> None:
         query = {k: v[0] for k, v in params.items()}
@@ -96,12 +105,12 @@ class _Handler(BaseHTTPRequestHandler):
 
         elif path == "/api/inputs/table.csv":
             csv, name = self._query(self.session.input_table, runs, params.get("id", []))
-            self._send(csv.encode(), "text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+            self._send(csv.encode(), "text/csv", headers={"Content-Disposition": _attachment(name)})
 
         elif path.startswith("/api/plots/") and path.endswith(".csv"):
             plot_id = path.removeprefix("/api/plots/").removesuffix(".csv")
             csv, name = self._query(self.session.table, plot_id, runs, query.get("view"), query.get("panel"))
-            self._send(csv.encode(), "text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+            self._send(csv.encode(), "text/csv", headers={"Content-Disposition": _attachment(name)})
 
         elif path.startswith("/api/plots/"):
             plot_id = path.removeprefix("/api/plots/")
@@ -165,6 +174,17 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args: object) -> None:
         pass
+
+
+def _attachment(name: str) -> str:
+    """
+    Say a download's file name: whole, as UTF-8, and in plain ASCII for a browser that reads no more.
+
+    A name comes from the deck or the runs, which may hold any character: a header holds only Latin-1, and no line break.
+    """
+    plain = "".join(c if " " <= c <= "~" and c not in '"\\' else "_" for c in name)
+
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}"
 
 
 @cache

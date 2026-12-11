@@ -177,3 +177,25 @@ def test_errors(url: str, method: str, path: str, body: bytes | None, status: in
 
     assert answer[0] == status
     assert json.loads(answer[2]) == {"error": message}
+
+
+def test_a_failure_of_lanterns_own_answers_the_page(
+    single: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One no message foresees still answers, so the page is not left waiting, and the terminal shows where it was."""
+    session = Session([single])
+    monkeypatch.setattr(session, "catalogue", lambda runs: 1 / 0)
+    server = make_server(session, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    try:
+        status, _, content = request(f"http://127.0.0.1:{server.server_address[1]}/api/catalogue?run=attribute_coverage")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert status == 500
+    assert json.loads(content) == {
+        "error": "Lantern failed: ZeroDivisionError: division by zero. The terminal Lantern runs in shows where"
+    }
+    assert "ZeroDivisionError" in capsys.readouterr().err

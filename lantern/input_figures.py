@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import io
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 import plotly.graph_objects as go
 
@@ -355,20 +356,21 @@ def _note_of(leaf: Leaf | None) -> str | None:
     if leaf["shape"] == "grid":
         return "Values read through the calculator: its multiplier, addition and bounds applied"
 
+    # in the order Navigate applies them: multiplier * (value + addition), then the bounds
     parts = []
-
-    if leaf.get("multiplier", 1.0) != 1.0:
-        parts.append(f"multiplier {leaf.get('multiplier')}")
 
     if leaf.get("addition", 0.0) != 0.0:
         parts.append(f"addition {leaf.get('addition')}")
+
+    if leaf.get("multiplier", 1.0) != 1.0:
+        parts.append(f"multiplier {leaf.get('multiplier')}")
 
     low, high = leaf.get("bounds", [None, None])
 
     if low is not None or high is not None:
         parts.append(f"bounds {'-∞' if low is None else low} to {'∞' if high is None else high}")
 
-    return "Navigate applies " + ", ".join(parts) if parts else None
+    return "Navigate applies " + ", then ".join(parts) if parts else None
 
 
 def _and(names: list[str]) -> str:
@@ -378,7 +380,10 @@ def _and(names: list[str]) -> str:
 
 def _holder(row: Row) -> str | None:
     """Name the node holding an attribute or item, Vessel feeder_oil; None for a row of a node itself."""
-    return row["id"].split("/", 1)[0].replace(":", " ") if "/" in row["id"] else None
+    node_id, slash, _ = row["id"].partition("/")
+    node_type, _, name = node_id.partition(":")
+
+    return f"{node_type} {unquote(name)}" if slash else None
 
 
 def _attribute(row: Row) -> str:

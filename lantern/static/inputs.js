@@ -107,7 +107,10 @@ async function renderInputs() {
 }
 
 async function buildTree() {
-  const state = await api(`/api/inputs?${query({ run: runs })}`);
+  // a big deck takes seconds to read the first time: the tree says so, if it takes long enough to notice
+  const hint = Object.assign(document.createElement("p"), { className: "hint", textContent: "Reading the deck…" });
+  const reading = setTimeout(() => $("tree").replaceChildren(hint), 300);
+  const state = await api(`/api/inputs?${query({ run: runs })}`).finally(() => clearTimeout(reading));
   const note = ({ text, warning }) => Object.assign(document.createElement("p"), { textContent: text, className: warning ? "warning" : "" });
   $("notes").replaceChildren(...state.notes.map(note));
 
@@ -177,15 +180,21 @@ function rowItem(row, of = null) {
   if (row.node_type && row.kind !== "node") label.append(Object.assign(document.createElement("small"), { className: "tag", textContent: row.node_type }));
   if (row.preview) label.append(Object.assign(document.createElement("small"), { textContent: row.preview }));
 
+  let unfolding = false; // its rows are asked for: a second click before they come, as a double-click's, is the same
   const unfold = async () => {
     let children = item.querySelector(":scope > ul");
 
     if (!children) {
+      if (unfolding) return;
+      unfolding = true;
+
       try {
         children = rowList(await api(`/api/inputs/children?${query({ run: runs, id: row.id })}`));
       } catch (error) {
         $("message").textContent = error.message;
         return;
+      } finally {
+        unfolding = false;
       }
 
       children.hidden = true;
@@ -223,6 +232,8 @@ async function showInputs(ids, view = null) {
     if (request === inputRequests) {
       $("message").textContent = error.message;
       pickedInputs = currentInputs;
+      // with nothing drawn, as after a link to inputs that are not in the deck, the page still says what to do
+      if (!currentInputs.length) $("pick").hidden = !runs.length;
     }
 
     return;
