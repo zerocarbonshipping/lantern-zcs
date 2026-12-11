@@ -12,8 +12,8 @@ Inputs compared are one attribute of nodes of one type, TradeGrowth of two Fleet
 set_fuel_price of two fuels: they mean one thing, in one unit. Inputs of one kind share a figure: values over time are
 lines on one time axis, Curves lines against x, and single values bars, while inputs with no figure, such as choices,
 share a table. A single value joins values over time or Curves as a line at its value, as Navigate reads a number in
-place of a calculator. Two Surfaces, or two Timetables, share a box in 3D on one scale of colours: the first in its
-colours, the second paler and see-through, the first showing through it.
+place of a calculator. Two Surfaces, or two Timetables, share a box in 3D on one scale of colours, each paler and
+see-through, the one showing through the other.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ VIEWS = {"figure": "Figure", "table": "Table"}
 # how Plotly draws a line between points, by how Navigate reads between them
 _LINE_SHAPES = {"LINEAR": "linear", "PREVIOUS": "hv", "NEXT": "vh", "NEAREST": "hvh", "NEAREST_UP": "hvh"}
 _SCALE = "RdYlGn_r"  # a surface's colours, as a traditional surface's: green its lowest value, yellow, red its highest
-# the second surface compared: its colours halfway to white, and see-through
+# a surface compared: its colours halfway to white, and see-through
 _PALE, _SEE_THROUGH = 0.5, 0.55
 _POINTS = ("#414141", "#8c8c8c")  # the colour of the points of a surface, the first and the second compared
 # what inputs of a kind are, as a message of a mix that cannot share a figure names them; single values join any kind,
@@ -162,7 +162,7 @@ def _compared_grids(inputs: list[Input], kinds: list[str]) -> str:
     if kinds != ["grid"]:
         raise InputsError("A Surface or a Timetable can be compared only with another Surface or Timetable")
 
-    # the second is see-through over the first; a third would hide both
+    # two see-through surfaces show through one another; a third would hide both
     if len(inputs) > 2:
         raise InputsError("Two Surfaces or Timetables can be compared at a time")
 
@@ -244,7 +244,7 @@ def _surfaces(leaves: list[GridLeaf], names: list[str] | None, label: str | None
     Draw Surfaces' or Timetables' tables as surfaces in 3D to turn, each point marked and named with its exact value.
 
     A point under the pointer names itself, as does a surface, by the point nearest. Two compared, each named, share one
-    scale of colours, a colour one value on either: the first in its colours, the second paler and see-through.
+    scale of colours, a colour one value on either, each paler and see-through.
     """
     axes = ("Date" if "dates" in leaves[0] else "x", "y", label or "z")
     values = [value for leaf in leaves for line in leaf["z"] for value in line if value is not None]
@@ -266,7 +266,7 @@ def _surfaces(leaves: list[GridLeaf], names: list[str] | None, label: str | None
 
 def _surface(leaf: GridLeaf, name: str | None, axes: tuple[str, str, str], i: int, scale: dict[str, float]) -> list[Any]:
     """
-    Draw one table as a surface and its points: the first, or one alone, in its colours, the second paler, see-through.
+    Draw one table as a surface and its points: one alone in its colours, one compared, named, paler and see-through.
 
     Navigate reads between points linearly, or takes the nearest point's value: then the surface is steps, each point's
     value holding halfway to the next. A surface compared, named, shows in the legend with its points, a click there
@@ -285,7 +285,7 @@ def _surface(leaf: GridLeaf, name: str | None, axes: tuple[str, str, str], i: in
     else:
         (xs, of_x), (ys, of_y) = (x, list(range(len(x)))), (y, list(range(len(y))))
     points = [(at_x, at_y, z[i][j], text[i][j]) for i, at_y in enumerate(y) for j, at_x in enumerate(x) if z[i][j] is not None]
-    second = i > 0
+    compared = name is not None
     group = {"name": name, "legendgroup": name}
 
     return [
@@ -296,11 +296,11 @@ def _surface(leaf: GridLeaf, name: str | None, axes: tuple[str, str, str], i: in
             # Plotly keeps a grid of text as an array only
             text=np.array([[text[i][j] for j in of_x] for i in of_y], dtype=object),
             hoverinfo="text",
-            colorscale=_pale(_SCALE) if second else _SCALE,
-            opacity=_SEE_THROUGH if second else None,
-            showscale=not second,
+            colorscale=_pale(_SCALE) if compared else _SCALE,
+            opacity=_SEE_THROUGH if compared else None,
+            showscale=i == 0,  # one scale for both
             colorbar_title_text=axes[2],
-            showlegend=name is not None,
+            showlegend=compared,
             **group,
             **scale,
         ),

@@ -124,14 +124,15 @@ def test_a_point_names_its_value_in_full_and_one_with_none_is_a_hole() -> None:
 
 
 @NEEDS_NUMPY
-def test_two_surfaces_compared_share_a_box_the_second_paler_and_see_through() -> None:
+def test_two_surfaces_compared_share_a_box_each_paler_and_see_through() -> None:
     figure = input_figures.build([(LOAD, SURFACE), (LOAD_B, SURFACE_B)], STYLE)
     first, _, second, second_points = figure.data
 
     assert [trace.type for trace in figure.data] == ["surface", "scatter3d", "surface", "scatter3d"]
-    assert (first.opacity, first.showscale) == (None, True)
-    assert (second.opacity < 1, second.showscale) == (True, False)
-    assert first.colorscale[0][1] == "rgb(0,104,55)" != second.colorscale[0][1]  # the second's colours paler
+    assert first.opacity == second.opacity < 1
+    assert (first.showscale, second.showscale) == (True, False)  # one scale for both
+    assert first.colorscale == second.colorscale
+    assert first.colorscale[0][1] != "rgb(0,104,55)"  # the colours of one alone, paler
     assert (first.cmin, first.cmax) == (second.cmin, second.cmax) == (0.0, 28.0)  # a colour is one value on either
     assert [first.name, second.name] == ["Vessel vessel_oil", "Vessel vessel_methanol"]
     assert figure.layout.showlegend

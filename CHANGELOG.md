@@ -30,7 +30,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   at its highest: drag to turn it, and the pointer on it shows the exact value
   of the nearest point of its table, each point marked. A table Navigate reads
   at the nearest point is drawn as steps. Two of one attribute compare in one
-  box on one scale of colours, the second paler and see-through.
+  box on one scale of colours, each paler and see-through.
 
 ### Changed
 - Files of one name both load, named by the nearest folder their paths differ

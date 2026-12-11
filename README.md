@@ -108,8 +108,8 @@ unit. Values over time share one time axis and Curves one x axis, a number
 among them is a line at its value, as Navigate reads it, and numbers alone are
 bars; the table puts them side by side, by date or x. Inputs with no figure,
 such as choices, share a table. Two Surfaces, or two Timetables, share a box
-in 3D on one scale of colours: the first in its colours, the second paler and
-see-through, each named in the legend, where a click hides it; the table puts
+in 3D on one scale of colours, each paler and see-through, so neither hides
+the other, and each named in the legend, where a click hides it; the table puts
 their points side by side, by x, or date, and y. A mix that cannot share a
 figure, such as a Curve and a Forecast, or a third Surface, gets a message.
 
