@@ -93,10 +93,11 @@ calculators. The inputs are those the run starts with: the deck's Start events
 apply, as in a run, and its events at later dates do not, as the page notes.
 
 A click draws the input, with the toolbar and modebar of an output plot: a
-Curve as y against x, a Forecast over time, a Surface or Timetable as a heatmap
-of its values as Navigate reads them, a number as its value, an expression as
-its value at each time step of the run (or its one value) with its text, and a
-table view of any input. The page's address names the input drawn, so it can be linked.
+Curve as y against x, a Forecast over time, a Surface or Timetable as a surface
+in 3D of its values as Navigate reads them (drag to turn it; the pointer shows
+the exact value of the nearest point of its table), a number as its value, an
+expression as its value at each time step of the run (or its one value) with
+its text, and a table view of any input. The page's address names the input drawn, so it can be linked.
 
 Ctrl-click (⌘-click on a Mac) the same attribute of another node of its type,
 such as TradeGrowth of another fleet, to compare it in the same figure, and

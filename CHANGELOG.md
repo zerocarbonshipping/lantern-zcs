@@ -26,10 +26,17 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - A search of the inputs: nodes by type or name and attributes by name, such
   as `mainline capex`, narrowed to a type of node, which alone lists its nodes.
   The results are rows of the tree, to draw, compare or unfold.
+- A Surface or Timetable is a surface in 3D: drag to turn it, and the pointer
+  on it shows the exact value of the nearest point of its table, each point
+  marked. A table Navigate reads at the nearest point is drawn as steps.
 
 ### Changed
 - Files of one name both load, named by the nearest folder their paths differ
   in, `section1/x` and `section2/x`; the later replaced the earlier.
+
+### Fixed
+- A plot drawn again in the same view, as on a switch of theme, keeps its zoom:
+  its modebar buttons were new at each draw, so Plotly started it over.
 
 ## [2.0.0] - 2026-12-02
 

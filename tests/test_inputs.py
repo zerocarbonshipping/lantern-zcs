@@ -280,6 +280,7 @@ def test_a_two_dimensional_leaf_has_a_value_per_point_of_its_grid(coverage: Inpu
         assert [len(row) for row in leaf["z"]] == [len(leaf["x"])] * len(leaf["y"])  # type: ignore[typeddict-item]
     assert timetable["dates"] == ["2025-01-01", "2030-01-01", "2035-01-01"]
     assert timetable["bounds"] == [0.0, None]
+    assert (surface["interpolate"], timetable["interpolate"]) == ("LINEAR", "NEAREST")  # type: ignore[typeddict-item]
 
 
 def test_a_number_is_drawn_from_its_value(coverage: Inputs) -> None:

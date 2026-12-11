@@ -229,11 +229,14 @@ function darkLayout(layout) {
   const [fg, surface, line, muted] = ["--fg", "--surface", "--line", "--muted"].map(pageColor);
   const base = layout.template.layout;
   const axis = { gridcolor: line, linecolor: line, zerolinecolor: line };
+  // the walls of a figure in 3D, behind its axes
+  const wall = (name) => ({ ...base.scene?.[name], ...axis, backgroundcolor: surface });
   const template = {
     ...layout.template,
     layout: {
       ...base, paper_bgcolor: surface, plot_bgcolor: surface,
       xaxis: { ...base.xaxis, ...axis }, yaxis: { ...base.yaxis, ...axis },
+      scene: { ...base.scene, xaxis: wall("xaxis"), yaxis: wall("yaxis"), zaxis: wall("zaxis") },
       hoverlabel: { bgcolor: surface, bordercolor: line, font: { color: fg } },
       modebar: { bgcolor: "rgba(0, 0, 0, 0)", color: muted, activecolor: fg },
     },

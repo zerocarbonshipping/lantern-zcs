@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from typing import Any
 
 import pytest
@@ -11,6 +12,8 @@ from lantern.config import load_config
 from lantern.inputs import CALCULATORS, InputsError, Row
 
 STYLE = load_config().style
+# a surface's hover texts are a numpy array, and numpy comes with Navigate: without it, as in CI, they skip
+NEEDS_NUMPY = pytest.mark.skipif(find_spec("numpy") is None, reason="numpy comes with Navigate")
 
 
 def row(row_id: str, label: str, kind: str, node_type: str | None = None, preview: str | None = None) -> Row:
@@ -45,6 +48,7 @@ SURFACE = {
     "x": [6.5, 10.5],
     "y": [0.0, 1.0],
     "z": [[0.5, 1.6], [0.8, 2.3]],
+    "interpolate": "LINEAR",
 }
 
 
@@ -72,12 +76,46 @@ def test_a_forecast_is_its_values_over_time() -> None:
     assert figure.layout.meta["note"] == "Navigate applies bounds 0.0 to 1.0"
 
 
-def test_a_surface_is_a_heatmap_of_its_values_as_navigate_applies_them() -> None:
+@NEEDS_NUMPY
+def test_a_surface_is_a_surface_in_3d_each_point_named_with_its_exact_value() -> None:
     figure = input_figures.build([(LOAD, SURFACE)], STYLE)
+    surface, points = figure.data
+    scene = figure.layout.scene
 
-    assert figure.data[0].type == "heatmap"
-    assert [list(line) for line in figure.data[0].z] == SURFACE["z"]
+    assert (surface.type, points.type) == ("surface", "scatter3d")
+    assert [list(line) for line in surface.z] == SURFACE["z"]
+    assert (list(surface.x), list(surface.y)) == (SURFACE["x"], SURFACE["y"])
+    assert surface.text[0][1] == "x: 10.5<br>y: 0<br>PropulsionLoad: 1.6"  # z by y, then x
+    assert (list(points.x), list(points.z)) == ([6.5, 10.5, 6.5, 10.5], [0.5, 1.6, 0.8, 2.3])
+    assert list(points.text) == [line for row in surface.text for line in row]
+    assert (scene.xaxis.title.text, scene.yaxis.title.text, scene.zaxis.title.text) == ("x", "y", "PropulsionLoad")
     assert figure.layout.meta["note"] == "Values read through the calculator: its multiplier, addition and bounds applied"
+
+
+@NEEDS_NUMPY
+def test_a_nearest_timetable_is_steps_halfway_between_its_points() -> None:
+    """Navigate takes the nearest point's value: each holds to the midpoint, the day halfway between dates."""
+    timetable = {**SURFACE, "node_type": "Timetable", "interpolate": "NEAREST", "dates": ["2025-01-01", "2035-01-01"]}
+    figure = input_figures.build([(LOAD, timetable)], STYLE)
+    surface, points = figure.data
+
+    assert list(surface.x) == ["2025-01-01", "2030-01-01", "2030-01-01", "2035-01-01"]
+    assert list(surface.y) == [0.0, 0.5, 0.5, 1.0]
+    assert [list(line) for line in surface.z] == [[0.5, 0.5, 1.6, 1.6]] * 2 + [[0.8, 0.8, 2.3, 2.3]] * 2
+    assert surface.text[1][2] == "Date: 2035-01-01<br>y: 0<br>PropulsionLoad: 1.6"  # a step names its point
+    assert list(points.x) == ["2025-01-01", "2035-01-01"] * 2
+    assert figure.layout.scene.xaxis.title.text == "Date"
+    assert figure.layout.meta["note"].endswith("; between points, the nearest point's value")
+
+
+@NEEDS_NUMPY
+def test_a_point_names_its_value_in_full_and_one_with_none_is_a_hole() -> None:
+    surface = {**SURFACE, "z": [[0.1 + 0.2, None], [0.8, 2.0]]}
+    figure = input_figures.build([(LOAD, surface)], STYLE)
+
+    assert figure.data[0].text[0][0] == "x: 6.5<br>y: 0<br>PropulsionLoad: 0.30000000000000004"
+    assert figure.data[0].text[1][1].endswith("PropulsionLoad: 2")  # as the table view spells 2.0
+    assert list(figure.data[1].z) == [0.1 + 0.2, 0.8, 2.0]
 
 
 def test_a_number_shows_its_value() -> None:

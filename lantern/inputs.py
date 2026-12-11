@@ -143,12 +143,17 @@ class SeriesLeaf(_Leaf):
 
 
 class GridLeaf(_Leaf):
-    """A value per x and y, z by y then x, as Navigate applies them: a Surface's table, or a Timetable's, x over time."""
+    """
+    A value per x and y, z by y then x, as Navigate applies them: a Surface's table, or a Timetable's, x over time.
+
+    interpolate is how Navigate reads between points: LINEAR or NEAREST.
+    """
 
     shape: Literal["grid"]
     x: list[float | None]
     y: list[float | None]
     z: list[list[float | None]]
+    interpolate: str
     dates: NotRequired[list[str]]
 
 
@@ -657,7 +662,8 @@ def _calculator_data(node: _Node, start: np.datetime64) -> Leaf:
     if kind in {"Curve", "Forecast"}:
         leaf = SeriesLeaf(**about, shape="series", x=x, y=y, interpolate=node.interpolate.name)
     else:
-        leaf = GridLeaf(**about, shape="grid", x=x, y=y, z=[_numbers(node.get(node.x, line)) for line in node.y])
+        z = [_numbers(node.get(node.x, line)) for line in node.y]
+        leaf = GridLeaf(**about, shape="grid", x=x, y=y, z=z, interpolate=node.interpolate.name)
 
     if kind in {"Forecast", "Timetable"}:
         leaf["dates"] = _dates(node.x, start)

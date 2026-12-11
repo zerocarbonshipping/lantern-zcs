@@ -1,11 +1,12 @@
 """
 Draw inputs of a run's deck: one, or one attribute of several nodes of a type compared in one figure.
 
-A Curve is y against x, a Forecast y against time, a Surface or a Timetable a heatmap, a Variable or a number its value,
-an expression its value over the run's time steps or its one value, and every input has a table view. A calculator is a
-bare table, so the axis of its values is named after the attribute holding it. The figure shows the table as the deck
-writes it where Navigate keeps it public, and says what Navigate applies on top: a Surface's or Timetable's values are
-read through the calculator, its multiplier, addition and bounds applied.
+A Curve is y against x, a Forecast y against time, a Surface or a Timetable a surface in 3D to turn, each point of its
+table marked and named with its exact value, a Variable or a number its value, an expression its value over the run's
+time steps or its one value, and every input has a table view. A calculator is a bare table, so the axis of its values
+is named after the attribute holding it. The figure shows the table as the deck writes it where Navigate keeps it
+public, and says what Navigate applies on top: a Surface's or Timetable's values are read through the calculator, its
+multiplier, addition and bounds applied.
 
 Inputs compared are one attribute of nodes of one type, TradeGrowth of two Fleets, or items of one attribute or command,
 set_fuel_price of two fuels: they mean one thing, in one unit. Inputs of one kind share a figure: values over time are
@@ -17,7 +18,9 @@ line at its value, as Navigate reads a number in place of a calculator. A Surfac
 from __future__ import annotations
 
 import csv
+import html
 import io
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 import plotly.graph_objects as go
@@ -31,7 +34,8 @@ if TYPE_CHECKING:
 VIEWS = {"figure": "Figure", "table": "Table"}
 # how Plotly draws a line between points, by how Navigate reads between them
 _LINE_SHAPES = {"LINEAR": "linear", "PREVIOUS": "hv", "NEXT": "vh", "NEAREST": "hvh", "NEAREST_UP": "hvh"}
-_LOW = "#f2f2f2"  # the low end of a heatmap's scale, the theme's colour its high end
+_LOW = "#f2f2f2"  # the low end of a surface's colour scale, the theme's colour its high end
+_POINT = "#414141"  # the colour of a surface's points
 # what inputs of a kind are, as a message of a mix that cannot share a figure names them; single values join any kind,
 # and a grid is refused before
 _KINDS = {"none": "inputs with no figure", "time": "values over time", "x": "curves against x"}
@@ -185,26 +189,27 @@ def _figure(drawn: list[tuple[Row, Leaf]], kind: str, colors: list[str]) -> go.F
 
         return figure
 
+    first = drawn[0][1]
+
+    if first["shape"] == "grid":  # drawn alone
+        return _surface(first, colors[0], label)
+
     span = _span([leaf for _, leaf in drawn])
-    traces = [_trace(leaf, name, color, label, span) for (_, leaf), name, color in zip(drawn, names, colors, strict=True)]
+    traces = [_trace(leaf, name, color, span) for (_, leaf), name, color in zip(drawn, names, colors, strict=True)]
     figure = go.Figure(traces)
 
     if kind != "value":
         figure.update_xaxes(title_text=None if any("dates" in leaf for _, leaf in drawn) else "x")
-        figure.update_yaxes(title_text="y" if kind == "grid" else label)
+        figure.update_yaxes(title_text=label)
 
     return figure
 
 
-def _trace(leaf: Leaf, name: str, color: str, label: str | None, span: tuple[Any, Any] | None) -> Any:
+def _trace(leaf: Leaf, name: str, color: str, span: tuple[Any, Any] | None) -> Any:
     """Draw one input; a single value among values over time or against x is a line at it across their span."""
     if leaf["shape"] == "series":
         line = {"color": color, "shape": _LINE_SHAPES.get(leaf["interpolate"], "linear")}
         return go.Scatter(x=_x(leaf), y=leaf["y"], mode="lines+markers", name=name, line=line)
-
-    if leaf["shape"] == "grid":
-        scale = [[0, _LOW], [1, color]]
-        return go.Heatmap(x=_x(leaf), y=leaf["y"], z=leaf["z"], colorscale=scale, colorbar_title_text=label)
 
     value = leaf["value"] if leaf["shape"] == "value" else None
 
@@ -212,6 +217,103 @@ def _trace(leaf: Leaf, name: str, color: str, label: str | None, span: tuple[Any
         return go.Scatter(x=list(span), y=[value, value], mode="lines", name=name, line={"color": color})
 
     return go.Indicator(mode="number", value=value)
+
+
+def _surface(leaf: GridLeaf, color: str, label: str | None) -> go.Figure:
+    """
+    Draw a Surface's or a Timetable's table as a surface in 3D to turn, each point marked and named with its exact value.
+
+    A point under the pointer names itself, as does the surface, by the point nearest. Navigate reads between points
+    linearly, or takes the nearest point's value: then the surface is steps, each point's value holding halfway to the
+    next.
+    """
+    import numpy as np  # with Navigate
+
+    x, y, z = _x(leaf), leaf["y"], leaf["z"]
+    names = ("Date" if "dates" in leaf else "x", "y", label or "z")
+    text = [
+        [_named(names, (at_x, at_y, value)) for at_x, value in zip(x, line, strict=True)]
+        for at_y, line in zip(y, z, strict=True)
+    ]
+
+    if leaf["interpolate"] == "NEAREST":
+        (xs, of_x), (ys, of_y) = _steps(x), _steps(y)
+    else:
+        (xs, of_x), (ys, of_y) = (x, list(range(len(x)))), (y, list(range(len(y))))
+    points = [(at_x, at_y, z[i][j], text[i][j]) for i, at_y in enumerate(y) for j, at_x in enumerate(x) if z[i][j] is not None]
+    figure = go.Figure(
+        [
+            go.Surface(
+                x=xs,
+                y=ys,
+                z=[[z[i][j] for j in of_x] for i in of_y],
+                # Plotly keeps a grid of text as an array only
+                text=np.array([[text[i][j] for j in of_x] for i in of_y], dtype=object),
+                hoverinfo="text",
+                colorscale=[[0, _LOW], [1, color]],
+                colorbar_title_text=label,
+            ),
+            go.Scatter3d(
+                x=[point[0] for point in points],
+                y=[point[1] for point in points],
+                z=[point[2] for point in points],
+                text=[point[3] for point in points],
+                hoverinfo="text",
+                mode="markers",
+                marker={"size": 3, "color": _POINT},
+                showlegend=False,
+            ),
+        ]
+    )
+    # the camera a step further back than Plotly's, the box whole in the figure
+    figure.update_scenes(
+        xaxis_title_text=names[0],
+        yaxis_title_text=names[1],
+        zaxis_title_text=names[2],
+        camera_eye={"x": 1.6, "y": 1.6, "z": 1.1},
+    )
+    figure.update_layout(margin={"l": 0, "r": 0, "b": 0})
+
+    return figure
+
+
+def _steps(values: list[Any]) -> tuple[list[Any], list[int]]:
+    """
+    Return a table's x or y with each midpoint between points twice, a step there, and the point each stands for.
+
+    x [0, 2, 6] is [0, 1, 1, 2, 4, 4, 6], of points [0, 0, 1, 1, 1, 2, 2]. Dates step at the day halfway between.
+    """
+    if None in values:  # an infinite x or y has no midpoint
+        return values, list(range(len(values)))
+
+    steps, of = values[:1], [0]
+
+    for i in range(1, len(values)):
+        low, high = values[i - 1], values[i]
+
+        if isinstance(low, str):
+            day = date.fromordinal((date.fromisoformat(low).toordinal() + date.fromisoformat(high).toordinal()) // 2)
+            middle: Any = day.isoformat()
+        else:
+            middle = (low + high) / 2
+
+        steps += [middle, middle, high]
+        of += [i - 1, i, i]
+
+    return steps, of
+
+
+def _named(names: tuple[str, str, str], values: tuple[Any, Any, Any]) -> str:
+    """Name a point of a table by its x, y and value, each in full, for its hover text."""
+    return "<br>".join(f"{html.escape(name)}: {_exact(value)}" for name, value in zip(names, values, strict=True))
+
+
+def _exact(value: object) -> str:
+    """Spell a value in full, a number as the table view does: 2.0 as 2, 0.30000000000000004 as it is; None as none."""
+    if isinstance(value, float):
+        return repr(value).removesuffix(".0")
+
+    return "none" if value is None else str(value)
 
 
 def _span(leaves: list[Leaf]) -> tuple[Any, Any] | None:
@@ -349,7 +451,8 @@ def _note_of(leaf: Leaf | None) -> str | None:
         return text if leaf["shape"] == "value" else f"{text}, not evaluated here"
 
     if leaf["shape"] == "grid":
-        return "Values read through the calculator: its multiplier, addition and bounds applied"
+        note = "Values read through the calculator: its multiplier, addition and bounds applied"
+        return f"{note}; between points, the nearest point's value" if leaf["interpolate"] == "NEAREST" else note
 
     # in the order Navigate applies them: multiplier * (value + addition), then the bounds
     parts = []
