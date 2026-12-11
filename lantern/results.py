@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
@@ -32,7 +32,7 @@ class Results:
     runs: list[str]
     compiled: bool
     plots: dict[str, pl.DataFrame]
-    provenance: dict[str, Any] = field(default_factory=dict)
+    provenance: dict[str, Any]
 
 
 def load(source: Path | bytes, name: str, plots: tuple[Plot, ...]) -> Results:

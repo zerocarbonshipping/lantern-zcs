@@ -8,20 +8,19 @@ import pytest
 
 from lantern import input_figures
 from lantern.config import load_config
-from lantern.inputs import InputsError, Row
+from lantern.inputs import CALCULATORS, InputsError, Row
 
 STYLE = load_config().style
 
 
 def row(row_id: str, label: str, kind: str, node_type: str | None = None, preview: str | None = None) -> Row:
-    calculator = kind == "node" and node_type in {"Curve", "Forecast", "Surface", "Timetable"}
+    calculator = kind == "node" and node_type in CALCULATORS
     plottable = kind in {"calculator", "number"} or calculator
     return Row(id=row_id, label=label, kind=kind, node_type=node_type, preview=preview, expandable=False, plottable=plottable)
 
 
 TRADE_GROWTH = row("Fleet:fleet_a/TradeGrowth", "TradeGrowth", "calculator", "Forecast", "fc_trade_growth")
 FORECAST = {
-    "id": "Forecast:fc_trade_growth",
     "node_type": "Forecast",
     "shape": "series",
     "name": "fc_trade_growth",
@@ -34,10 +33,9 @@ FORECAST = {
     "dates": ["2025-01-01", "2030-01-01", "2035-01-01"],
 }
 LEAD_TIME = row("Vessel:vessel_oil/LeadTime", "LeadTime", "number", preview="2")
-TWO = {"id": LEAD_TIME["id"], "node_type": None, "shape": "value", "value": 2.0}
+TWO = {"node_type": None, "shape": "value", "value": 2.0}
 LOAD = row("Vessel:vessel_oil/PropulsionLoad", "PropulsionLoad", "calculator", "Surface", "surface_load")
 SURFACE = {
-    "id": "Surface:surface_load",
     "node_type": "Surface",
     "shape": "grid",
     "name": "surface_load",
@@ -203,7 +201,6 @@ def test_titles(input_row: Row, title: str) -> None:
 TRADE_GROWTH_B = row("Fleet:fleet_b/TradeGrowth", "TradeGrowth", "calculator", "Forecast", "fc_b")
 FORECAST_B = {
     **FORECAST,
-    "id": "Forecast:fc_b",
     "name": "fc_b",
     "x": [1.0, 16.0],
     "y": [0.01, 0.02],
@@ -211,12 +208,11 @@ FORECAST_B = {
     "dates": ["2025-01-01", "2040-01-01"],
 }
 CONSTANT_B = row("Fleet:fleet_b/TradeGrowth", "TradeGrowth", "number", preview="0.03")
-THREE_PERCENT = {"id": CONSTANT_B["id"], "node_type": None, "shape": "value", "value": 0.03}
+THREE_PERCENT = {"node_type": None, "shape": "value", "value": 0.03}
 LEAD_TIME_LNG = row("Vessel:vessel_lng/LeadTime", "LeadTime", "number", preview="3")
-THREE = {"id": LEAD_TIME_LNG["id"], "node_type": None, "shape": "value", "value": 3.0}
+THREE = {"node_type": None, "shape": "value", "value": 3.0}
 CURVE_ROW = row("Vessel:vessel_oil/PropulsionLoad", "PropulsionLoad", "calculator", "Curve", "c")
 CURVE = {
-    "id": "Curve:c",
     "node_type": "Curve",
     "shape": "series",
     "name": "c",
@@ -240,7 +236,7 @@ HANDLING_COST_B = row("Port:port_b/set_handling_cost/1", "lng", "number", previe
 
 
 def number(input_row: Row) -> dict[str, Any]:
-    return {"id": input_row["id"], "node_type": None, "shape": "value", "value": float(str(input_row["preview"]))}
+    return {"node_type": None, "shape": "value", "value": float(str(input_row["preview"]))}
 
 
 def test_values_over_time_compared_are_lines_on_one_time_axis() -> None:
@@ -350,7 +346,7 @@ def test_inputs_compared_that_reference_one_calculator_say_so() -> None:
     """Their lines lie on one another, so one seems missing."""
     other = row("Vessel:vessel_lng/PropulsionLoad", "PropulsionLoad", "calculator", "Curve", "c")
     lead = row("Vessel:vessel_ammonia/PropulsionLoad", "PropulsionLoad", "calculator", "Curve", "d")
-    figure = input_figures.build([(CURVE_ROW, CURVE), (other, CURVE), (lead, {**CURVE, "id": "Curve:d", "name": "d"})], STYLE)
+    figure = input_figures.build([(CURVE_ROW, CURVE), (other, CURVE), (lead, {**CURVE, "name": "d"})], STYLE)
 
     assert figure.layout.meta["note"] == "Vessel vessel_oil and Vessel vessel_lng reference the same Curve c"
 

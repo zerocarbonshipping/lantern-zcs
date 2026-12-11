@@ -14,15 +14,20 @@ rows of reg_transport are added by hand, its surplus_units at 100 USD each, unti
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from lantern import config
+from lantern.server import make_server
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
+    from http.server import ThreadingHTTPServer
+
+    from lantern.session import Session
 
 SINGLE = Path(__file__).parent / "fixtures" / "attribute_coverage.parquet"
 SCALES = {"a": 1.0, "b": 2.0, "a_median": 1.0, "a_p05": 0.8, "a_p95": 1.2}
@@ -44,6 +49,24 @@ def working_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
 
     return tmp_path
+
+
+@pytest.fixture
+def serve() -> Iterator[Callable[[Session], str]]:
+    """Serve sessions on free ports, never Lantern's 8050, until the test ends: serve(session) is the address of one."""
+    servers: list[ThreadingHTTPServer] = []
+
+    def start(session: Session) -> str:
+        servers.append(server := make_server(session, 0))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        return f"http://127.0.0.1:{server.server_address[1]}"
+
+    yield start
+
+    for server in servers:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture(scope="session")

@@ -82,6 +82,8 @@ function forgetTree() {
   treeKey = null;
 }
 
+const hint = (text) => Object.assign(document.createElement("p"), { className: "hint", textContent: text });
+
 async function renderInputs() {
   $("empty").hidden = runs.length > 0;
   $("panel").hidden = true;
@@ -94,23 +96,29 @@ async function renderInputs() {
     const ids = treeKey === null && linked.side === "inputs" ? linked.ids : [];
     [currentInputs, pickedInputs, inputColors] = [[], [], {}];
     treeKey = key;
-    await buildTree();
+    if (!(await buildTree())) return; // other runs were selected while their deck was read
     if (ids.length) return showInputs(ids, linked.view);
   }
 
   if (currentInputs.length) return showInputs(currentInputs, $("view").value);
 
-  $("pick").hidden = !runs.length;
-  $("toolbar").hidden = true;
-  Plotly.purge($("figure"));
-  $("figure").style.minHeight = "";
+  showNothing();
 }
 
+// with no input drawn the page says what to do
+function showNothing() {
+  $("pick").hidden = !runs.length;
+  $("toolbar").hidden = true;
+  clearFigure();
+}
+
+// build the tree of the runs selected; false if others were selected while their deck was read, whose tree it leaves
 async function buildTree() {
+  const key = treeKey;
   // a big deck takes seconds to read the first time: the tree says so, if it takes long enough to notice
-  const hint = Object.assign(document.createElement("p"), { className: "hint", textContent: "Reading the deck…" });
-  const reading = setTimeout(() => $("tree").replaceChildren(hint), 300);
+  const reading = setTimeout(() => $("tree").replaceChildren(hint("Reading the deck…")), 300);
   const state = await api(`/api/inputs?${query({ run: runs })}`).finally(() => clearTimeout(reading));
+  if (key !== treeKey) return false;
   const note = ({ text, warning }) => Object.assign(document.createElement("p"), { textContent: text, className: warning ? "warning" : "" });
   $("notes").replaceChildren(...state.notes.map(note));
 
@@ -121,12 +129,14 @@ async function buildTree() {
   deckShown = !state.message;
 
   if (state.message) {
-    $("tree").replaceChildren(Object.assign(document.createElement("p"), { className: "hint", textContent: state.message }));
-    return showSearch();
+    $("tree").replaceChildren(hint(state.message));
+    showSearch();
+    return true;
   }
 
   $("tree").replaceChildren(rowList(state.roots));
   await search(); // a search kept from other runs lists what it finds in this one
+  return true;
 }
 
 // a search lists the rows it finds in the tree's place, as the tree has them; with no words and no type, the tree is back
@@ -149,7 +159,6 @@ async function search() {
   }
 
   if (request !== searchRequests || !searching()) return; // only the latest search is listed, if it is not cleared
-  const hint = (text) => Object.assign(document.createElement("p"), { className: "hint", textContent: text });
   const list = document.createElement("ul");
   list.append(...found.hits.map(({ row, of }) => rowItem(row, of)));
   const more = found.count > found.hits.length ? [hint(`Showing ${found.hits.length} of ${found.count}: narrow the search or pick a type`)] : [];
@@ -216,7 +225,7 @@ function rowItem(row, of = null) {
 // a click draws an input; Ctrl-click (⌘-click on a Mac) adds one to the figure to compare, or takes it out
 function pickInput(id, event) {
   if (!(event.ctrlKey || event.metaKey)) return showInputs([id]);
-  const next = pickedInputs.includes(id) ? pickedInputs.filter((i) => i !== id) : [...pickedInputs, id];
+  const next = toggled(pickedInputs, id);
   if (next.length) showInputs(next, $("view").value);
 }
 
@@ -233,7 +242,7 @@ async function showInputs(ids, view = null) {
       $("message").textContent = error.message;
       pickedInputs = currentInputs;
       // with nothing drawn, as after a link to inputs that are not in the deck, the page still says what to do
-      if (!currentInputs.length) $("pick").hidden = !runs.length;
+      if (!currentInputs.length) showNothing();
     }
 
     return;
@@ -253,21 +262,15 @@ async function showInputs(ids, view = null) {
   $("title").textContent = meta.title;
   $("note").textContent = meta.note || "";
   $("view").hidden = meta.views.length < 2;
-  $("view").replaceChildren(...meta.views.map(([value, title]) => new Option(title, value, false, value === meta.view)));
+  $("view").replaceChildren(...options(meta.views, meta.view));
   $("panel").hidden = true;
   $("figure").style.minHeight = "";
 
-  Object.assign(figure.layout, size(), dark() ? darkLayout(figure.layout) : {});
   figure.layout.uirevision = JSON.stringify([ids, meta.view]);
   tableColors(figure.data);
   const params = query({ run: runs, id: ids });
   const filename = ids.map((id) => id.replaceAll(/[/:]/g, "_")).join("+");
-  const config = {
-    displaylogo: false, toImageButtonOptions: { filename, scale: 2 },
-    modeBarButtons: modebarButtons(filename, params, figure.layout, () => showInputs(ids, meta.view), `/api/inputs/table.csv?${params}`),
-  };
-  await Plotly.react($("figure"), figure.data, figure.layout, config);
-  $("figure").removeAllListeners("plotly_click");
+  await drawFigure(figure, filename, params, () => showInputs(ids, meta.view), `/api/inputs/table.csv?${params}`);
 }
 
 // the inputs drawn are marked in the tree and a search's results, also where a row unfolded later shows one, in their
@@ -279,8 +282,8 @@ function markInput(button) {
   button.style.setProperty("--color", color || "");
 }
 
-function redrawInput(view = $("view").value) {
-  if (currentInputs.length && runs.length) showInputs(currentInputs, view);
+function redrawInput() {
+  if (currentInputs.length && runs.length) showInputs(currentInputs, $("view").value);
 }
 
 // a table in the page's colours, bright or dark

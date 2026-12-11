@@ -33,9 +33,14 @@ async function select(next) {
   render();
 }
 
+// a list with an id added, or taken out if it holds it: what a Ctrl-click does to the runs, or to the inputs drawn
+const toggled = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+// the options of a select, [value, title], the one given selected
+const options = (pairs, selected) => pairs.map(([value, title]) => new Option(title, value, false, value === selected));
+
 function pick(id, event) {
   if (!(event.ctrlKey || event.metaKey)) return select([id]);
-  const next = runs.includes(id) ? runs.filter((r) => r !== id) : [...runs, id];
+  const next = toggled(runs, id);
   if (next.length) select(next);
 }
 
@@ -54,8 +59,12 @@ async function upload(list) {
   }
 
   $("message").textContent = errors.join(" ");
-  if (!state) return;
-  forgetTree(); // a run added may be of a deck changed since, which the server reads again
+  if (state) await reload(state); // a run added may be of a deck changed since
+}
+
+// the files as the server read them again, after a refresh, an upload or a restart: the deck too may have changed
+async function reload(state) {
+  forgetTree();
   await load(state);
 }
 
@@ -65,7 +74,7 @@ async function check() {
 
   try {
     const state = await api("/api/state");
-    if (offline) await load(state);
+    if (offline) await reload(state); // Lantern may have restarted
     offline = false;
   } catch {
     offline = true;
@@ -133,11 +142,7 @@ function render() {
   $("empty").hidden = runs.length > 0;
   $("toolbar").hidden = !runs.length;
 
-  if (!runs.length) {
-    Plotly.purge($("figure"));
-    $("figure").style.minHeight = "";
-    return;
-  }
+  if (!runs.length) return clearFigure();
 
   const available = plots.filter((p) => p.available);
   const next = available.find((p) => p.id === current) || available[0];
@@ -145,6 +150,7 @@ function render() {
 }
 
 async function show(id, view, panel = null) {
+  if (side !== "outputs") return; // the input side draws in the figure too
   const plot = plots.find((p) => p.id === id);
   const request = ++requests;
   current = id;
@@ -153,7 +159,7 @@ async function show(id, view, panel = null) {
   for (const button of $("plots").querySelectorAll("button")) button.classList.toggle("active", button.dataset.id === id);
   $("title").textContent = plot.title;
   $("view").hidden = !plot.views.length;
-  $("view").replaceChildren(...plot.views.map(([value, title]) => new Option(title, value, false, value === view)));
+  $("view").replaceChildren(...options(plot.views, view));
 
   const params = query({ run: runs, view, panel });
   const figure = await api(`/api/plots/${encodeURIComponent(id)}?${params}`);
@@ -169,20 +175,31 @@ async function show(id, view, panel = null) {
   }
 
   $("panel").hidden = panels.length < 2;
-  $("panel").replaceChildren(new Option("All panels", ""), ...panels.map(([value, title]) => new Option(title, value, false, value === panel)));
+  $("panel").replaceChildren(new Option("All panels", ""), ...options(panels, panel));
 
   // a panel grid taller than the window keeps its height and scrolls
   $("figure").style.minHeight = `${figure.layout.height}px`;
-  Object.assign(figure.layout, size(), dark() ? darkLayout(figure.layout) : {});
   // a redraw of the same view keeps the zoom
   figure.layout.uirevision = JSON.stringify([id, runs, view, panel, syncedY]);
+  await drawFigure(figure, id, params, () => show(id, view, panel));
+  if (!panel && panels.length > 1) $("figure").on("plotly_click", enlarge);
+}
+
+// draw a figure from the server, either side's, in the page's size and theme, with the modebar's buttons: its image and
+// CSV downloads, as filename, and redraw to draw it again
+async function drawFigure(figure, filename, params, redraw, csvUrl) {
+  Object.assign(figure.layout, size(), dark() ? darkLayout(figure.layout) : {});
   const config = {
-    displaylogo: false, toImageButtonOptions: { filename: id, scale: 2 },
-    modeBarButtons: modebarButtons(id, params, figure.layout, () => show(id, view, panel)),
+    displaylogo: false, toImageButtonOptions: { filename, scale: 2 },
+    modeBarButtons: modebarButtons(filename, params, figure.layout, redraw, csvUrl),
   };
   await Plotly.react($("figure"), figure.data, figure.layout, config);
   $("figure").removeAllListeners("plotly_click");
-  if (!panel && panels.length > 1) $("figure").on("plotly_click", enlarge);
+}
+
+function clearFigure() {
+  Plotly.purge($("figure"));
+  $("figure").style.minHeight = "";
 }
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -242,15 +259,14 @@ const themeRadio = $("theme").querySelector(`input[value="${document.documentEle
 (themeRadio || $("theme").querySelector('input[value="system"]')).checked = true;
 $("theme").onchange = (e) => setTheme(e.target.value);
 systemDark.onchange = () => setTheme($("theme").querySelector(":checked").value);
-$("view").onchange = (e) => (side === "inputs" ? redrawInput(e.target.value) : show(current, e.target.value));
+$("view").onchange = (e) => (side === "inputs" ? redrawInput() : show(current, e.target.value));
 $("panel").onchange = (e) => show(current, $("view").value, e.target.value || null);
-window.onkeydown = (e) => { if (e.key === "Escape" && side === "outputs" && $("panel").value) show(current, $("view").value); };
+window.onkeydown = (e) => { if (e.key === "Escape" && $("panel").value) show(current, $("view").value); };
 $("refresh").onclick = async (e) => {
   e.target.disabled = true;
-  forgetTree(); // the deck too is read again
 
   try {
-    await load(await api("/api/refresh", { method: "POST" }));
+    await reload(await api("/api/refresh", { method: "POST" }));
     $("message").textContent = "";
   } catch (error) {
     $("message").textContent = error.message;

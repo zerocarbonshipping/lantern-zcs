@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import json
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
 
@@ -54,7 +54,7 @@ class ResultsFile:
     heating_values: dict[str, float]
     plant_fuel: dict[str, str]
     compiled: bool
-    provenance: dict[str, Any] = field(default_factory=dict)
+    provenance: dict[str, Any]
 
     def scan_runs(self, runs: list[str]) -> pl.LazyFrame:
         """Scan the rows of the runs lazily: run, labels, date and value; the row groups of other runs are skipped."""

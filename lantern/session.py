@@ -67,12 +67,12 @@ class Session:
         """
         Load a results file added on the page, in place of a loaded one of the same name.
 
-        Its run may be of a deck changed since it was read, so the deck is read again, as a refresh does.
+        Its run may be of a deck changed since it was read, so a deck is read again where it changed, as on a refresh.
         """
         self.files[name] = results.load(content, name, self.config.plots)
         self.uploads[name] = content
         self._cache.clear()
-        self._decks.clear()
+        self._forget_changed_decks()
 
     def refresh(self) -> None:
         """
@@ -86,8 +86,7 @@ class Session:
         files = {name: results.load(source, name, config.plots) for name, source in found.items()}
         self.config, self.files = config, files
         self._cache.clear()
-        # the deck too is read again, as it is on disk now
-        self._decks.clear()
+        self._forget_changed_decks()
 
     def remove(self, name: str) -> None:
         """Unload a results file."""
@@ -226,9 +225,14 @@ class Session:
 
     def input_figure(self, runs: list[str], ids: list[str], view: str | None) -> str:
         """Draw inputs of the run as Plotly JSON, one or several compared, in a view: a figure or a table."""
-        figure: str = input_figures.build(self._inputs(runs, ids), self.config.style, view).to_json()
 
-        return figure
+        def compute() -> str:
+            figure: str = input_figures.build(self._inputs(runs, ids), self.config.style, view).to_json()
+
+            return figure
+
+        # runs and ids both vary in length: the key keeps them apart, and from an output figure's
+        return self._cached(("input figure", json.dumps([runs, ids, view])), compute)
 
     def input_table(self, runs: list[str], ids: list[str]) -> tuple[str, str]:
         """Return the table view of inputs of the run as CSV, with a file name."""
@@ -263,13 +267,17 @@ class Session:
         The deck is the one Lantern was given, read as it is on disk now, which the run may predate.
         """
         params = self._run(runs).provenance.get("params") or {}
-        key = json.dumps([str(self.deck), params], sort_keys=True)
+        key = json.dumps(params, sort_keys=True)
 
         if key not in self._decks:
             assert self.deck is not None  # as _run checked
             self._decks[key] = Inputs(self.deck, self.assumptions, params)
 
         return self._decks[key]
+
+    def _forget_changed_decks(self) -> None:
+        """Keep a deck read before only while it is as on disk now: while no file it read was written since or is gone."""
+        self._decks = {key: deck for key, deck in self._decks.items() if not deck.changed()}
 
 
 def _notes(path: Path, deck: Inputs, made: dict[str, Any]) -> list[dict[str, object]]:

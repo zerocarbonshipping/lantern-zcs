@@ -19,28 +19,22 @@ from __future__ import annotations
 import csv
 import io
 from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote
 
 import plotly.graph_objects as go
 
-from lantern.inputs import InputsError
+from lantern.inputs import InputsError, split_id
 
 if TYPE_CHECKING:
     from lantern.config import Style
-    from lantern.inputs import Leaf, Row
+    from lantern.inputs import GridLeaf, Leaf, Row, SeriesLeaf
 
 VIEWS = {"figure": "Figure", "table": "Table"}
 # how Plotly draws a line between points, by how Navigate reads between them
 _LINE_SHAPES = {"LINEAR": "linear", "PREVIOUS": "hv", "NEXT": "vh", "NEAREST": "hvh", "NEAREST_UP": "hvh"}
 _LOW = "#f2f2f2"  # the low end of a heatmap's scale, the theme's colour its high end
-# what inputs of a kind are, as a message names them, by how they are compared
-_KINDS = {
-    "none": "inputs with no figure",
-    "value": "single values",
-    "time": "values over time",
-    "x": "curves against x",
-    "grid": "Surfaces or Timetables",
-}
+# what inputs of a kind are, as a message of a mix that cannot share a figure names them; single values join any kind,
+# and a grid is refused before
+_KINDS = {"none": "inputs with no figure", "time": "values over time", "x": "curves against x"}
 
 # an input as the page names it: its row, and what its figure needs, if it has one
 type Input = tuple[Row, Leaf | None]
@@ -62,25 +56,26 @@ def build(inputs: list[Input], style: Style, view: str | None = None) -> go.Figu
     kind = _compared(inputs)
     available = views(inputs)
     view = view if view in {value for value, _ in available} else available[0][0]
-    palette = list(style.palette) or ["#1f5c7a"]
-    # the colour of each input compared, as its line or bar has it, by id; the page marks the inputs in the tree with it
-    colors = {row["id"]: palette[i % len(palette)] for i, (row, _) in enumerate(inputs)} if len(inputs) > 1 else {}
+    # the colour of each input, in turns of the palette, as its line or bar has it
+    colors = [style.palette[i % len(style.palette)] for i in range(len(inputs))]
 
     if view == "table":
         header, columns = _table(inputs, kind)
         figure = go.Figure(go.Table(header={"values": header, "align": "left"}, cells={"values": columns, "align": "left"}))
 
     else:
-        drawn = [(row, leaf) for row, leaf in inputs if leaf is not None]
-        figure = _figure(drawn, kind, palette)
+        drawn = [(row, leaf) for row, leaf in inputs if leaf is not None]  # each, in a figure view
+        figure = _figure(drawn, kind, colors)
 
-    # the page reads the views, the title and the note from meta
+    # the page reads the views, the title and the note from meta, and the colour of each input compared, by id, to mark
+    # the inputs in the tree with it
+    compared = {row["id"]: color for (row, _), color in zip(inputs, colors, strict=True)} if len(inputs) > 1 else {}
     figure.update_layout(
         template="plotly_white",
         font=style.font,
         hovermode="closest",
         margin={"t": 30},
-        meta={"views": available, "view": view, "title": title(inputs), "note": _note(inputs), "colors": colors},
+        meta={"views": available, "view": view, "title": title(inputs), "note": _note(inputs), "colors": compared},
     )
 
     return figure
@@ -108,10 +103,8 @@ def title(inputs: list[Input]) -> str:
         row, leaf = inputs[0]
         referenced = f"{leaf['node_type']} {leaf['name']}" if leaf is not None and "name" in leaf else None
 
-        if "/" not in row["id"]:
-            return referenced or _name(row)
-
-        return " · ".join(filter(None, (_name(row), referenced)))
+        # a calculator's own row is named as the calculator
+        return " · ".join(filter(None, (_name(row), referenced if _holder(row) else None)))
 
     rows = [row for row, _ in inputs]
     shared = _shared(rows)
@@ -150,17 +143,16 @@ def _compared(inputs: list[Input]) -> str:
     drawn = [kind for kind in kinds if kind != "value"]
 
     if len(drawn) > 1:
-        names = [_KINDS[kind] for kind in drawn]
-        raise InputsError(f"These inputs cannot share a figure: {', '.join(names[:-1])} and {names[-1]}")
+        raise InputsError(f"These inputs cannot share a figure: {_and([_KINDS[kind] for kind in drawn])}")
 
     return drawn[0]
 
 
 def _compared_as(row: Row) -> str:
     """Name the attribute an input is, by the type of node holding it, Fleet TradeGrowth; a node's row by its own name."""
-    holder, _, path = row["id"].partition("/")
+    node_type, _, steps = split_id(row["id"])
 
-    return f"{holder.split(':', 1)[0]} {path.split('/', 1)[0]}" if path else _name(row)
+    return f"{node_type} {steps[0]}" if steps else _name(row)
 
 
 def _kind(leaf: Leaf | None) -> str:
@@ -177,11 +169,10 @@ def _kind(leaf: Leaf | None) -> str:
 # --- the figure ----------------------------------------------------------------------------------------------------------
 
 
-def _figure(drawn: list[tuple[Row, Leaf]], kind: str, palette: list[str]) -> go.Figure:
-    """Draw inputs that each have a value to draw, in turns of the palette: one in its own figure, several in one."""
+def _figure(drawn: list[tuple[Row, Leaf]], kind: str, colors: list[str]) -> go.Figure:
+    """Draw inputs that each have a value to draw, each in its colour: one in its own figure, several in one."""
     rows = [row for row, _ in drawn]
     names = _names(rows)
-    colors = [palette[i % len(palette)] for i in range(len(drawn))]
     attributes = {_attribute(row) for row in rows}
     # the values are named after the attribute holding them, where the inputs share one
     label = next(iter(attributes)) if len(attributes) == 1 else None
@@ -208,13 +199,12 @@ def _figure(drawn: list[tuple[Row, Leaf]], kind: str, palette: list[str]) -> go.
 def _trace(leaf: Leaf, name: str, color: str, label: str | None, span: tuple[Any, Any] | None) -> Any:
     """Draw one input; a single value among values over time or against x is a line at it across their span."""
     if leaf["shape"] == "series":
-        x = leaf.get("dates") or leaf["x"]
         line = {"color": color, "shape": _LINE_SHAPES.get(leaf["interpolate"], "linear")}
-        return go.Scatter(x=x, y=leaf["y"], mode="lines+markers", name=name, line=line)
+        return go.Scatter(x=_x(leaf), y=leaf["y"], mode="lines+markers", name=name, line=line)
 
     if leaf["shape"] == "grid":
-        x = leaf.get("dates") or leaf["x"]
-        return go.Heatmap(x=x, y=leaf["y"], z=leaf["z"], colorscale=[[0, _LOW], [1, color]], colorbar_title_text=label)
+        scale = [[0, _LOW], [1, color]]
+        return go.Heatmap(x=_x(leaf), y=leaf["y"], z=leaf["z"], colorscale=scale, colorbar_title_text=label)
 
     value = leaf["value"] if leaf["shape"] == "value" else None
 
@@ -277,7 +267,7 @@ def _table_of(row: Row, leaf: Leaf | None) -> tuple[list[str], list[list[object]
     if leaf["shape"] == "text":
         return ["Expression", "Value"], [[leaf["text"]], [""]]
 
-    x: list[object] = list(leaf.get("dates") or leaf["x"])
+    x: list[object] = list(_x(leaf))
 
     if leaf["shape"] == "series":
         return ["Date" if "dates" in leaf else "x", row["label"]], [x, list(leaf["y"])]
@@ -307,7 +297,12 @@ def _points(leaf: Leaf | None) -> dict[Any, float | None]:
     if leaf is None or leaf["shape"] != "series":
         return {}
 
-    return dict(zip(leaf.get("dates") or leaf["x"], leaf["y"], strict=True))
+    return dict(zip(_x(leaf), leaf["y"], strict=True))
+
+
+def _x(leaf: SeriesLeaf | GridLeaf) -> list[Any]:
+    """Return a table's x as its figure and table show it: the dates it stands for over time, else x."""
+    return leaf.get("dates") or leaf["x"]
 
 
 # --- names and notes -----------------------------------------------------------------------------------------------------
@@ -380,20 +375,21 @@ def _and(names: list[str]) -> str:
 
 def _holder(row: Row) -> str | None:
     """Name the node holding an attribute or item, Vessel feeder_oil; None for a row of a node itself."""
-    node_id, slash, _ = row["id"].partition("/")
-    node_type, _, name = node_id.partition(":")
+    node_type, name, steps = split_id(row["id"])
 
-    return f"{node_type} {unquote(name)}" if slash else None
+    return f"{node_type} {name}" if steps else None
 
 
 def _attribute(row: Row) -> str:
     """Name the attribute or command holding an input, set_fuel_price for one of its items; a node's row by its label."""
-    return row["id"].partition("/")[2].split("/", 1)[0] or row["label"]
+    steps = split_id(row["id"])[2]
+
+    return steps[0] if steps else row["label"]
 
 
 def _what(row: Row) -> str:
     """Say what an input is of the node holding it: its attribute, or its attribute and item, set_fuel_price lng."""
-    item = "/" in row["id"].partition("/")[2]
+    item = len(split_id(row["id"])[2]) > 1
 
     return f"{_attribute(row)} {row['label']}" if item else row["label"]
 

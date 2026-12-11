@@ -14,20 +14,21 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import pytest
 
 from lantern import input_figures
-from lantern.inputs import ROOT_TYPES, Inputs, InputsError, Row, _command_attribute, _snake, _text
-from lantern.server import make_server
+from lantern.inputs import ROOT_TYPES, Inputs, InputsError, Row, _command_attribute, _text, _value
 from lantern.session import Session
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 navigate = pytest.importorskip("navigate")
 
@@ -59,6 +60,24 @@ def coverage() -> Inputs:
 def example() -> Inputs:
     assert REPO is not None
     return Inputs(REPO / EXAMPLE, REPO / "assumptions")
+
+
+def _copy_coverage(folder: Path) -> Path:
+    """Copy attribute_coverage and its includes into a folder, to change; the deck's path there."""
+    assert REPO is not None
+    shutil.copytree((REPO / COVERAGE).parent, folder, dirs_exist_ok=True)
+
+    return folder / Path(COVERAGE).name
+
+
+def _written_before(run: Path, folder: Path) -> float:
+    """Date each file in a folder a day before the run was made, as files untouched since; when it was made, as POSIX."""
+    made = datetime.fromisoformat(str(Session([run]).files["attribute_coverage"].provenance["created"])).timestamp()
+
+    for path in folder.rglob("*"):
+        os.utime(path, (made - 86400, made - 86400))
+
+    return made
 
 
 def _row(rows: list[Row], label: str) -> Row:
@@ -102,7 +121,7 @@ def test_a_fleet_unfolds_to_its_vessels_attributes(coverage: Inputs) -> None:
 
 def test_an_attribute_the_deck_leaves_unset_has_no_row(example: Inputs) -> None:
     fleet = example._nodes["Fleet:mainlines"]
-    unset = [name for name in fleet.deck_attributes if getattr(fleet, _snake(name)) is None]
+    unset = [name for name in fleet.deck_attributes if _value(fleet, name) is None]
     labels = {row["label"] for row in example.children("Fleet:mainlines")}
 
     assert unset
@@ -141,7 +160,7 @@ def test_an_expression_over_forecasts_is_its_value_at_each_time_step_of_the_run(
     assert capex["expandable"]
     assert leaf["text"] == repr(expression)
     assert leaf["dates"] == [str(date) for date in example.dates]
-    assert leaf["y"] == list(expression.get(dates_to_years(example.dates, example.start)))
+    assert leaf["y"] == list(expression.get(dates_to_years(example.dates, example.dates[0])))
 
 
 def test_an_expression_of_no_forecast_is_one_value(coverage: Inputs) -> None:
@@ -267,7 +286,7 @@ def test_a_number_is_drawn_from_its_value(coverage: Inputs) -> None:
     row = coverage.row("Vessel:vessel_oil/LeadTime")
 
     assert (row["kind"], row["preview"], row["plottable"]) == ("number", "2", True)
-    assert coverage.leaf(row["id"]) == {"id": row["id"], "node_type": None, "shape": "value", "value": 2.0}
+    assert coverage.leaf(row["id"]) == {"node_type": None, "shape": "value", "value": 2.0}
 
 
 def test_a_variable_is_its_value_as_written_and_as_applied(example: Inputs) -> None:
@@ -339,8 +358,8 @@ def test_a_deck_navigate_cannot_read_is_an_inputs_error(tmp_path: Path) -> None:
 def refused(tmp_path_factory: pytest.TempPathFactory) -> Inputs:
     """attribute_coverage, with values Navigate reads but refuses to evaluate: an infinite Variable, and expressions."""
     assert REPO is not None
-    folder = tmp_path_factory.mktemp("refused")
-    shutil.copytree((REPO / COVERAGE).parent, folder, dirs_exist_ok=True)
+    deck = _copy_coverage(tmp_path_factory.mktemp("refused"))
+    folder = deck.parent
     calculators, policy = folder / "includes" / "nav_calculators.inc", folder / "includes" / "nav_policy.inc"
     calculators.write_text(
         calculators.read_text().replace('"var_remedial" {\n\tValue = 100', '"var_remedial" {\n\tValue = INF')
@@ -353,7 +372,7 @@ def refused(tmp_path_factory: pytest.TempPathFactory) -> Inputs:
 
     policy.write_text("\n".join(lines))
 
-    return Inputs(folder / Path(COVERAGE).name, REPO / "assumptions")
+    return Inputs(deck, REPO / "assumptions")
 
 
 def test_a_variable_navigate_refuses_is_an_inputs_error(refused: Inputs) -> None:
@@ -462,37 +481,31 @@ def test_the_types_a_search_narrows_to_are_the_decks(coverage: Inputs) -> None:
 @pytest.fixture(scope="module")
 def odd(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """attribute_coverage with fleet_b named as a deck may name a node: a slash, a colon, a space, letters beyond ASCII."""
-    assert REPO is not None
-    folder = tmp_path_factory.mktemp("odd")
-    shutil.copytree((REPO / COVERAGE).parent, folder, dirs_exist_ok=True)
+    deck = _copy_coverage(tmp_path_factory.mktemp("odd"))
 
-    for include in (folder / "includes").glob("*.inc"):
+    for include in (deck.parent / "includes").glob("*.inc"):
         include.write_text(include.read_text().replace('"fleet_b"', '"fleet/b: ø 船"'))
 
-    return folder / Path(COVERAGE).name
+    return deck
 
 
-def test_a_node_named_with_any_character_a_deck_allows_unfolds_draws_and_downloads(odd: Path, single: Path) -> None:
+def test_a_node_named_with_any_character_a_deck_allows_unfolds_draws_and_downloads(
+    odd: Path, single: Path, serve: Callable[[Session], str]
+) -> None:
     """A slash parts an id's steps, so a name's is escaped; a header holds Latin-1 only, so a download's name is quoted."""
     assert REPO is not None
-    server = make_server(Session([single], odd, REPO / "assumptions"), 0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_address[1]}/api/inputs"
+    base = serve(Session([single], odd, REPO / "assumptions")) + "/api/inputs"
     odd_id, trade_growth = "Fleet:fleet%2Fb: ø 船", f"id={quote('Fleet:fleet_a/TradeGrowth')}"
 
     def get(path: str) -> Any:
         return urllib.request.urlopen(base + path, timeout=60)
 
-    try:
-        fleets = json.loads(get("/children?run=attribute_coverage&id=Fleet").read())
-        children = json.loads(get(f"/children?run=attribute_coverage&id={quote(odd_id)}").read())
-        compared = f"run=attribute_coverage&{trade_growth}&id={quote(odd_id + '/TradeGrowth')}"
-        figure = json.loads(get(f"/figure?{compared}").read())
-        table = get(f"/table.csv?{compared}")
-        found = json.loads(get(f"/search?run=attribute_coverage&q={quote('船')}").read())
-    finally:
-        server.shutdown()
-        server.server_close()
+    fleets = json.loads(get("/children?run=attribute_coverage&id=Fleet").read())
+    children = json.loads(get(f"/children?run=attribute_coverage&id={quote(odd_id)}").read())
+    compared = f"run=attribute_coverage&{trade_growth}&id={quote(odd_id + '/TradeGrowth')}"
+    figure = json.loads(get(f"/figure?{compared}").read())
+    table = get(f"/table.csv?{compared}")
+    found = json.loads(get(f"/search?run=attribute_coverage&q={quote('船')}").read())
 
     assert [row["id"] for row in fleets] == ["Fleet:fleet_a", odd_id]
     assert children[0]["id"] == f"{odd_id}/Vessels"
@@ -561,14 +574,8 @@ def test_a_deck_of_another_name_than_the_runs_is_a_warning(single: Path) -> None
 
 def test_files_written_after_the_run_are_a_warning(single: Path, tmp_path: Path) -> None:
     """The deck as it is on disk may not be the one the run read: a file written since says so, by name."""
-    assert REPO is not None
-    deck = tmp_path / "attribute_coverage.nav"
-    shutil.copytree((REPO / COVERAGE).parent, tmp_path, dirs_exist_ok=True)
-    made = datetime.fromisoformat(str(Session([single]).files["attribute_coverage"].provenance["created"])).timestamp()
-
-    for path in tmp_path.rglob("*"):
-        os.utime(path, (made - 86400, made - 86400))
-
+    deck = _copy_coverage(tmp_path)
+    made = _written_before(single, tmp_path)
     before = Session([single], deck).inputs(["attribute_coverage"])["notes"]
     os.utime(tmp_path / "includes" / "nav_fuel.inc", (made + 86400, made + 86400))
     after = Session([single], deck).inputs(["attribute_coverage"])["notes"]
@@ -583,13 +590,8 @@ def test_files_written_after_the_run_are_a_warning(single: Path, tmp_path: Path)
 
 def test_a_run_added_on_the_page_reads_the_deck_again(single: Path, tmp_path: Path) -> None:
     """It may be of a deck changed since the deck was read, as a refresh's may: a file written since then says so."""
-    assert REPO is not None
-    shutil.copytree((REPO / COVERAGE).parent, tmp_path, dirs_exist_ok=True)
-    session = Session([single], tmp_path / "attribute_coverage.nav")
-    made = datetime.fromisoformat(str(session.files["attribute_coverage"].provenance["created"])).timestamp()
-
-    for path in tmp_path.rglob("*"):
-        os.utime(path, (made - 86400, made - 86400))
+    session = Session([single], _copy_coverage(tmp_path))
+    made = _written_before(single, tmp_path)
 
     def warned() -> bool:
         return any(note["warning"] for note in session.inputs(["attribute_coverage"])["notes"])  # type: ignore[attr-defined]
@@ -599,6 +601,19 @@ def test_a_run_added_on_the_page_reads_the_deck_again(single: Path, tmp_path: Pa
     assert not warned()  # the deck as read
     session.add(single.read_bytes(), "attribute_coverage")
     assert warned()
+
+
+def test_a_refresh_reads_the_deck_again_only_where_a_file_it_read_changed(single: Path, tmp_path: Path) -> None:
+    """A big deck takes a second to read: one unchanged on disk is kept."""
+    session = Session([single], _copy_coverage(tmp_path))
+    made = _written_before(single, tmp_path)
+    read = session._deck(["attribute_coverage"])
+
+    session.refresh()
+    assert session._deck(["attribute_coverage"]) is read
+    os.utime(tmp_path / "includes" / "nav_fuel.inc", (made, made))
+    session.refresh()
+    assert session._deck(["attribute_coverage"]) is not read
 
 
 def test_the_inputs_are_as_the_run_starts_its_start_events_applied(coverage: Inputs) -> None:
@@ -632,34 +647,28 @@ def test_inputs_of_the_run_compared(session: Session) -> None:
     assert name == "TradeGrowth of Fleet fleet_a vs Fleet fleet_b.csv"
 
 
-def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
+def test_the_server_unfolds_and_draws_inputs(single: Path, serve: Callable[[Session], str]) -> None:
     """The page's three requests: the tree's top, a row's children, an input's figure."""
     assert REPO is not None
-    server = make_server(Session([single], REPO / COVERAGE, REPO / "assumptions"), 0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_address[1]}/api/inputs"
+    base = serve(Session([single], REPO / COVERAGE, REPO / "assumptions")) + "/api/inputs"
 
     def get(path: str) -> Any:
         with urllib.request.urlopen(base + path, timeout=60) as answer:
             return json.loads(answer.read())
 
-    try:
-        roots = get("?run=attribute_coverage")["roots"]
-        fleets = get("/children?run=attribute_coverage&id=Fleet")
-        figure = get(f"/figure?run=attribute_coverage&id={quote('Vessel:vessel_oil/PropulsionLoad')}")
-        trade_growth = f"id={quote('Fleet:fleet_a/TradeGrowth')}"
-        compared = get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_b/TradeGrowth')}")
+    roots = get("?run=attribute_coverage")["roots"]
+    fleets = get("/children?run=attribute_coverage&id=Fleet")
+    figure = get(f"/figure?run=attribute_coverage&id={quote('Vessel:vessel_oil/PropulsionLoad')}")
+    trade_growth = f"id={quote('Fleet:fleet_a/TradeGrowth')}"
+    compared = get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_b/TradeGrowth')}")
 
-        with pytest.raises(urllib.error.HTTPError) as refused:
-            get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_a/Memory')}")
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_a/Memory')}")
 
-        found = get("/search?run=attribute_coverage&q=LeadTime&type=Vessel")
+    found = get("/search?run=attribute_coverage&q=LeadTime&type=Vessel")
 
-        with pytest.raises(urllib.error.HTTPError) as no_run:
-            get("/search?q=LeadTime")
-    finally:
-        server.shutdown()
-        server.server_close()
+    with pytest.raises(urllib.error.HTTPError) as no_run:
+        get("/search?q=LeadTime")
 
     assert len(roots) == len(ROOT_TYPES)
     assert [row["id"] for row in fleets] == ["Fleet:fleet_a", "Fleet:fleet_b"]
