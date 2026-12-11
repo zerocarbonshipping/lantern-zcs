@@ -87,6 +87,9 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/inputs/children":
             self._json(self._query(self.session.input_children, runs, query.get("id", "")))
 
+        elif path == "/api/inputs/search":
+            self._json(self._query(self.session.input_search, runs, query.get("q", ""), query.get("type")))
+
         elif path == "/api/inputs/figure":
             figure = self._query(self.session.input_figure, runs, params.get("id", []), query.get("view"))
             self._send(figure.encode(), "application/json")

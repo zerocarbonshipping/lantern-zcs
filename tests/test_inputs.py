@@ -309,6 +309,90 @@ def test_a_deck_navigate_cannot_read_is_an_inputs_error(tmp_path: Path) -> None:
         Inputs(tmp_path / "missing.nav")
 
 
+# --- search ---------------------------------------------------------------------------------------------------------------
+
+
+def ids(found: Any) -> list[str]:
+    return [hit["row"]["id"] for hit in found["hits"]]
+
+
+def test_an_attribute_is_found_by_its_name_as_the_tree_shows_it(example: Inputs) -> None:
+    found = example.search("capex", "Vessel")
+    capex = next(row for row in example.children("Vessel:mainline_oil") if row["label"] == "Capex")
+
+    assert ids(found) == [
+        f"Vessel:{name}/Capex" for name in ("feeder_methanol", "feeder_oil", "mainline_methanol", "mainline_oil")
+    ]
+    assert found["hits"][3] == {"row": capex, "of": "Vessel mainline_oil"}
+    assert found["count"] == 4
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("mainline capex", ["Vessel:mainline_methanol/Capex", "Vessel:mainline_oil/Capex"]),
+        ("CAPEX vessel MAINLINE", ["Vessel:mainline_methanol/Capex", "Vessel:mainline_oil/Capex"]),
+        ("container_15000_teu_capex", ["Forecast:container_15000_teu_capex"]),
+    ],
+)
+def test_each_word_narrows_a_search(example: Inputs, text: str, found: list[str]) -> None:
+    """A word is part of a node's type or name or of an attribute's name, in any case."""
+    assert ids(example.search(text)) == found
+
+
+def test_a_node_is_found_by_its_name_not_each_of_its_attributes(example: Inputs) -> None:
+    found = example.search("mainline")
+
+    assert ids(found) == [
+        "Curve:age_dist_mainlines_methanol",
+        "Curve:age_dist_mainlines_oil",
+        "Fleet:mainlines",
+        "Route:mainline_route",
+        "Vessel:mainline_methanol",
+        "Vessel:mainline_oil",
+    ]
+    assert [hit["of"] for hit in found["hits"]][-2:] == ["Vessel", "Vessel"]
+
+
+def test_a_type_alone_finds_its_nodes(example: Inputs) -> None:
+    found = example.search("", "Vessel")
+
+    assert ids(found) == [f"Vessel:{name}" for name in ("feeder_methanol", "feeder_oil", "mainline_methanol", "mainline_oil")]
+    assert all(hit["row"]["kind"] == "node" and hit["row"]["expandable"] for hit in found["hits"])
+
+
+@pytest.mark.parametrize(
+    ("text", "node_type"), [("", None), ("   ", None), ("nothing_is_called_this", None), ("capex", "Fleet")]
+)
+def test_a_search_can_find_nothing(example: Inputs, text: str, node_type: str | None) -> None:
+    assert example.search(text, node_type) == {"hits": [], "count": 0}
+
+
+def test_a_search_returns_its_first_hits_and_how_many_there_are(example: Inputs) -> None:
+    found = example.search("e", limit=5)
+
+    assert ids(found) == ids(example.search("e"))[:5]
+    assert found["count"] == example.search("e")["count"] > 200 == len(example.search("e")["hits"])
+
+
+@pytest.mark.parametrize("deck", ["coverage", "example"])
+def test_every_node_and_attribute_is_found_by_its_names(deck: str, request: pytest.FixtureRequest) -> None:
+    inputs: Inputs = request.getfixturevalue(deck)
+
+    for node_id, node in inputs._nodes.items():
+        assert node_id in ids(inputs.search(node.name, node.type.value)), node_id
+
+        for row in inputs.children(node_id):  # a node's rows are the attributes and commands the deck sets on it
+            assert row["id"] in ids(inputs.search(f"{node.name} {row['label']}", node.type.value)), row["id"]
+
+
+def test_the_types_a_search_narrows_to_are_the_decks(coverage: Inputs) -> None:
+    types = coverage.types()
+
+    assert list(types) == sorted(types)
+    assert (types["Fleet"], types["Vessel"], sum(types.values())) == (2, 4, len(coverage._nodes))
+
+
 def test_the_output_side_never_imports_navigate() -> None:
     """Lantern without Navigate installed still shows results: only reading a deck imports it."""
     code = "import sys, lantern.__main__, lantern.inputs, lantern.server, lantern.session; print('navigate' in sys.modules)"
@@ -332,6 +416,7 @@ def test_the_input_side_shows_the_tree_of_the_selected_run(session: Session) -> 
 
     assert state["message"] is None
     assert [row["label"] for row in state["roots"]] == list(ROOT_TYPES)  # type: ignore[attr-defined]
+    assert state["types"]["Fleet"] == 2  # type: ignore[index]
     assert "as it is on disk now; the run was made 2026-" in state["notes"][0]["text"]  # type: ignore[index]
 
 
@@ -413,12 +498,19 @@ def test_the_server_unfolds_and_draws_inputs(single: Path) -> None:
 
         with pytest.raises(urllib.error.HTTPError) as refused:
             get(f"/figure?run=attribute_coverage&{trade_growth}&id={quote('Fleet:fleet_a/Memory')}")
+
+        found = get("/search?run=attribute_coverage&q=LeadTime&type=Vessel")
+
+        with pytest.raises(urllib.error.HTTPError) as no_run:
+            get("/search?q=LeadTime")
     finally:
         server.shutdown()
         server.server_close()
 
     assert len(roots) == len(ROOT_TYPES)
     assert [row["id"] for row in fleets] == ["Fleet:fleet_a", "Fleet:fleet_b"]
+    assert (found["count"], found["hits"][0]["of"]) == (4, "Vessel vessel_ammonia")
+    assert (no_run.value.code, json.loads(no_run.value.read())["error"]) == (400, "Select one run to see its inputs")
     assert figure["data"][0]["type"] == "indicator"
     assert len(compared["data"]) == 2
     assert refused.value.code == 400

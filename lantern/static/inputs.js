@@ -1,4 +1,4 @@
-// The input side: the selected run's deck as a tree unfolded on demand, and a figure of the input clicked.
+// The input side: the selected run's deck as a tree unfolded on demand, or searched, and a figure of the input clicked.
 // It shares the runs, the toolbar and the figure with the output side; app.js calls in where the side matters.
 let side = "outputs";
 let treeKey = null; // the runs the tree was built for
@@ -6,6 +6,10 @@ let currentInputs = []; // the ids of the inputs drawn, several when compared
 let pickedInputs = []; // the ids last asked for, which a quick Ctrl-click adds to before they are drawn
 let inputColors = {}; // the colour of each input compared, by id
 let inputRequests = 0;
+let deckShown = false; // the selected run's deck is shown, so it can be searched
+let searchRequests = 0;
+let searchTimer = null;
+let treeScroll = 0; // where the tree was scrolled to when a search took its place
 
 try {
   side = localStorage.getItem("lantern.side") || side;
@@ -32,15 +36,46 @@ function setupInputs() {
     history.replaceState(null, "", `#${side}`);
     render();
   };
+
+  $("search-text").oninput = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(search, 200); // once typing pauses
+  };
+
+  $("search-text").onkeydown = (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation(); // the page's own Escape is the output side's, to close a panel
+    $("search-text").value = "";
+    $("search-type").value = "";
+    search();
+  };
+
+  $("search-type").onchange = () => search();
 }
 
 function showSide() {
   const inputs = side === "inputs";
   $("plots").hidden = inputs;
-  $("tree").hidden = !inputs;
   $("notes").hidden = !inputs;
   $("pick").hidden = true;
   $("note").textContent = "";
+  showSearch();
+}
+
+const searching = () => Boolean($("search-text").value.trim() || $("search-type").value);
+
+// on the input side the tree shows, or a search's results in its place; the tree is scrolled back to where it was
+function showSearch() {
+  const nav = $("tree").parentElement;
+  const inputs = side === "inputs";
+  const results = inputs && deckShown && searching();
+  const [leaving, returning] = [results && !$("tree").hidden, inputs && !results && !$("results").hidden];
+
+  if (leaving) treeScroll = nav.scrollTop;
+  $("search").hidden = !inputs || !deckShown;
+  $("tree").hidden = !inputs || results;
+  $("results").hidden = !results;
+  if (returning) nav.scrollTop = treeScroll;
 }
 
 function forgetTree() {
@@ -76,22 +111,59 @@ async function buildTree() {
   const note = ({ text, warning }) => Object.assign(document.createElement("p"), { textContent: text, className: warning ? "warning" : "" });
   $("notes").replaceChildren(...state.notes.map(note));
 
+  // the types to narrow a search to are the deck's; the one picked stays while the deck has it
+  const [type, types] = [$("search-type").value, Object.entries(state.types)];
+  $("search-type").replaceChildren(new Option("All types", ""), ...types.map(([name, count]) => new Option(`${name} (${count})`, name)));
+  $("search-type").value = types.some(([name]) => name === type) ? type : "";
+  deckShown = !state.message;
+
   if (state.message) {
     $("tree").replaceChildren(Object.assign(document.createElement("p"), { className: "hint", textContent: state.message }));
-    return;
+    return showSearch();
   }
 
   $("tree").replaceChildren(rowList(state.roots));
+  await search(); // a search kept from other runs lists what it finds in this one
+}
+
+// a search lists the rows it finds in the tree's place, as the tree has them; with no words and no type, the tree is back
+async function search() {
+  clearTimeout(searchTimer);
+  const request = ++searchRequests;
+
+  if (!searching() || !deckShown) {
+    $("results").replaceChildren();
+    return showSearch();
+  }
+
+  let found;
+
+  try {
+    found = await api(`/api/inputs/search?${query({ run: runs, q: $("search-text").value.trim(), type: $("search-type").value })}`);
+  } catch (error) {
+    if (request === searchRequests) $("message").textContent = error.message;
+    return;
+  }
+
+  if (request !== searchRequests || !searching()) return; // only the latest search is listed, if it is not cleared
+  const hint = (text) => Object.assign(document.createElement("p"), { className: "hint", textContent: text });
+  const list = document.createElement("ul");
+  list.append(...found.hits.map(({ row, of }) => rowItem(row, of)));
+  const more = found.count > found.hits.length ? [hint(`Showing ${found.hits.length} of ${found.count}: narrow the search or pick a type`)] : [];
+  $("results").replaceChildren(...(found.count ? [list] : [hint("Nothing matches")]), ...more);
+  showSearch();
+  $("results").parentElement.scrollTop = 0;
 }
 
 function rowList(rows) {
   const list = document.createElement("ul");
-  list.append(...rows.map(rowItem));
+  list.append(...rows.map((row) => rowItem(row)));
   return list;
 }
 
-// a row unfolds when it holds more rows, and draws its input when it is a leaf or an expression
-function rowItem(row) {
+// a row unfolds when it holds more rows, and draws its input when it is a leaf or an expression; a search's row says what
+// it is of, the node an attribute is set on or a node's type
+function rowItem(row, of = null) {
   const item = document.createElement("li");
   const line = Object.assign(document.createElement("div"), { className: "row" });
   const toggle = Object.assign(document.createElement("button"), { className: "toggle", textContent: row.expandable ? "▸" : "", tabIndex: -1 });
@@ -99,6 +171,8 @@ function rowItem(row) {
   label.dataset.id = row.id;
   markInput(label);
   label.append(Object.assign(document.createElement("span"), { textContent: row.label }));
+
+  if (of) label.append(Object.assign(document.createElement("small"), { className: "of", textContent: of }));
 
   if (row.node_type && row.kind !== "node") label.append(Object.assign(document.createElement("small"), { className: "tag", textContent: row.node_type }));
   if (row.preview) label.append(Object.assign(document.createElement("small"), { textContent: row.preview }));
@@ -159,7 +233,7 @@ async function showInputs(ids, view = null) {
   const meta = figure.layout.meta;
 
   inputColors = meta.colors;
-  for (const button of $("tree").querySelectorAll("button.label")) markInput(button);
+  for (const button of document.querySelectorAll("#tree button.label, #results button.label")) markInput(button);
 
   history.replaceState(null, "", `#inputs?${query({ id: ids, view: meta.view })}`);
   $("pick").hidden = true;
@@ -185,7 +259,8 @@ async function showInputs(ids, view = null) {
   $("figure").removeAllListeners("plotly_click");
 }
 
-// the inputs drawn are marked in the tree, also where a row unfolded later shows one, in their colour where compared
+// the inputs drawn are marked in the tree and a search's results, also where a row unfolded later shows one, in their
+// colour where compared
 function markInput(button) {
   const color = inputColors[button.dataset.id];
   button.classList.toggle("active", currentInputs.includes(button.dataset.id));

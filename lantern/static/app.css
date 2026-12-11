@@ -339,22 +339,51 @@ select {
   pointer-events: none;
 }
 
-#tree ul {
+/* the search stays in sight while the tree or its results scroll under it */
+#search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  background: var(--surface);
+}
+
+#search-text {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font: inherit;
+  color: inherit;
+}
+
+#search-type {
+  flex-shrink: 0;
+  max-width: 45%;
+  padding: 4px 4px;
+}
+
+:is(#tree, #results) ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-#tree ul ul {
+:is(#tree, #results) ul ul {
   padding-left: 12px;
 }
 
-#tree .row {
+:is(#tree, #results) .row {
   display: flex;
   align-items: center;
 }
 
-#tree button.toggle {
+:is(#tree, #results) button.toggle {
   flex-shrink: 0;
   width: 18px;
   padding: 2px 0;
@@ -362,7 +391,7 @@ select {
   color: var(--muted);
 }
 
-#tree button.label {
+:is(#tree, #results) button.label {
   flex: 1;
   min-width: 0;
   padding: 2px 6px;
@@ -372,26 +401,32 @@ select {
 }
 
 /* an input compared, marked in its line's colour */
-#tree button.label.colored {
+:is(#tree, #results) button.label.colored {
   box-shadow: inset 3px 0 var(--color);
 }
 
-#tree small {
+:is(#tree, #results) small {
   margin-left: 6px;
   font-size: 11px;
   font-weight: 400;
   color: var(--muted);
 }
 
-#tree small.tag {
+:is(#tree, #results) small.tag {
   padding: 0 4px;
   border-radius: 4px;
   background: var(--tint);
   color: var(--accent);
 }
 
-#tree .hint {
+:is(#tree, #results) .hint {
   margin: 8px 4px;
+}
+
+/* a result says what it is of: the node an attribute is set on, or a node's type */
+#results small.of {
+  color: var(--fg);
+  opacity: 0.7;
 }
 
 #notes p {

@@ -26,14 +26,19 @@
       <label title="The selected run's deck, as Lantern was started with --deck"><input type="radio" name="side" value="inputs">Inputs</label>
       <label title="The results of the selected runs"><input type="radio" name="side" value="outputs">Outputs</label>
     </div>
+    <div id="search" hidden>
+      <input id="search-text" type="search" placeholder="Search nodes and attributes" aria-label="Search nodes and attributes" autocomplete="off" spellcheck="false">
+      <select id="search-type" aria-label="Node type" title="Narrow the search to a type of node, or pick one alone to list its nodes"></select>
+    </div>
     <div id="plots"></div>
     <div id="tree" hidden></div>
+    <div id="results" hidden></div>
   </nav>
   <div class="gutter" data-column="nav" title="Drag to resize"></div>
   <main>
     <p id="offline" hidden>Lantern is not running; start it again and this page picks it up</p>
     <p id="empty" class="empty">Drop Navigate results files here, or add them on the right.</p>
-    <p id="pick" class="empty" hidden>Unfold the tree on the left and click an input: a calculator draws its table, an expression its value, a number shows its value. Ctrl-click the same attribute of another node to compare them in one figure.</p>
+    <p id="pick" class="empty" hidden>Unfold the tree on the left, or search it, and click an input: a calculator draws its table, an expression its value, a number shows its value. Ctrl-click the same attribute of another node to compare them in one figure.</p>
     <div id="notes" hidden></div>
     <div id="toolbar" hidden><h2 id="title"></h2><select id="view" hidden></select><select id="panel" hidden></select><small id="note"></small></div>
     <div id="figure"></div>

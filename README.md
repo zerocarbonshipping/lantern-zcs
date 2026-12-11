@@ -107,6 +107,14 @@ bars; the table puts them side by side, by date or x. Inputs with no figure,
 such as choices, share a table. A Surface or a Timetable is drawn alone, and a
 mix that cannot share a figure, such as a Curve and a Forecast, gets a message.
 
+Search the deck in the box above the tree: a node is found by its type or name,
+an attribute or command by its name, and each word narrows the search, in any
+case, so `mainline capex` finds Capex of the mainline vessels. The list beside
+the box narrows a search to a type of node, and alone lists its nodes, such as
+every Vessel, which the tree reaches only through what references them. The
+results are rows of the tree, in its place: click, Ctrl-click or unfold them as
+there. Clear the search, or press Escape, and the tree is back as it was.
+
 ```bash
 lantern my_run.parquet --deck path/to/my_deck.nav --assumptions path/to/navigate-zcs/assumptions
 ```

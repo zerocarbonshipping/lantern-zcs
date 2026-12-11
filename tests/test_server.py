@@ -140,6 +140,7 @@ def test_inputs_without_a_deck(url: str) -> None:
         "message": "Start Lantern with --deck, the deck the runs were made from, to see a run's inputs",
         "notes": [],
         "roots": [],
+        "types": {},
     }
 
 

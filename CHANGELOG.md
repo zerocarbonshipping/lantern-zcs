@@ -22,6 +22,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   of its type to add it, such as TradeGrowth of two fleets, or another item of
   one command, such as a port's fuel prices, drawn as lines over time, Curves
   against x or numbers as bars, with a table side by side.
+- A search of the inputs: nodes by type or name and attributes by name, such
+  as `mainline capex`, narrowed to a type of node, which alone lists its nodes.
+  The results are rows of the tree, to draw, compare or unfold.
 
 ### Changed
 - Files of one name both load, named by the nearest folder their paths differ

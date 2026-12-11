@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     import plotly.graph_objects as go
 
     from lantern.input_figures import Input
-    from lantern.inputs import Row
+    from lantern.inputs import Found, Row
     from lantern.results import Results
 
 
@@ -205,14 +205,19 @@ class Session:
             file = self._run(runs)
             deck = self._deck(runs)
         except InputsError as e:
-            return {"message": str(e), "notes": [], "roots": []}
+            return {"message": str(e), "notes": [], "roots": [], "types": {}}
 
         assert self.deck is not None  # as _run checked
-        return {"message": None, "notes": _notes(self.deck, deck, file.provenance), "roots": deck.roots()}
+        notes = _notes(self.deck, deck, file.provenance)
+        return {"message": None, "notes": notes, "roots": deck.roots(), "types": deck.types()}
 
     def input_children(self, runs: list[str], row_id: str) -> list[Row]:
         """Return the rows an input of the run unfolds into."""
         return self._deck(runs).children(row_id)
+
+    def input_search(self, runs: list[str], text: str, node_type: str | None) -> Found:
+        """Find nodes and attributes of the run's deck by name, of a type of node if one is given."""
+        return self._deck(runs).search(text, node_type or None)
 
     def input_figure(self, runs: list[str], ids: list[str], view: str | None) -> str:
         """Draw inputs of the run as Plotly JSON, one or several compared, in a view: a figure or a table."""

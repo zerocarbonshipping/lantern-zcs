@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 ROOT_TYPES = ("Emission", "Fleet", "Fuel", "Levy", "Producer", "Regulation")
 CALCULATORS = frozenset({"Curve", "Forecast", "Surface", "Timetable", "Variable"})
 _PREVIEW = 80  # characters of a value its row shows
+SEARCH_LIMIT = 200  # rows a search returns at most; the page says how many more there are
 # the logger Navigate's parser names each file it reads to, at debug level, and its lines: an Include, a Load and a node
 # pulled from the library's defaults/<NodeType>/<name>.inc
 _READ_LOG = "navigate.parser._collect"
@@ -66,6 +67,20 @@ class Row(TypedDict):
     preview: str | None
     expandable: bool
     plottable: bool
+
+
+class Hit(TypedDict):
+    """A row a search found, and what the page shows beside it: the node an attribute is of, or a node's type."""
+
+    row: Row
+    of: str
+
+
+class Found(TypedDict):
+    """The rows a search found, the first SEARCH_LIMIT of them, and how many there are."""
+
+    hits: list[Hit]
+    count: int
 
 
 type _Number = float | str | None  # a finite float, None for none or an infinite one, an expression's text
@@ -201,6 +216,47 @@ class Inputs:
             rows.append(_row(name, name, "type", preview=preview, expandable=count > 0))
 
         return rows
+
+    def types(self) -> dict[str, int]:
+        """Count the deck's nodes by type, the types by name: what a search can be narrowed to."""
+        return {name: len(self._by_type[name]) for name in sorted(self._by_type)}
+
+    def search(self, text: str, node_type: str | None = None, limit: int = SEARCH_LIMIT) -> Found:
+        """
+        Find nodes and the attributes and commands the deck sets on them by the words of text, in any case.
+
+        A node is found where each word is part of its type or its name; an attribute where each is part of its node's
+        type, its node's name or its own name, one at least of its own, so that a node's name alone finds the node, not
+        each of its attributes. node_type keeps a type's nodes and their attributes, and alone finds each of its nodes.
+        Nodes come first, then attributes, each by type and name of their node.
+        """
+        words = text.lower().split()
+        nodes = sorted(self._by_type.get(node_type, []) if node_type else self._nodes.values(), key=_node_id)
+
+        if not words and not node_type:
+            return Found(hits=[], count=0)
+
+        def has(word: str, *names: str) -> bool:
+            return any(word in name.lower() for name in names)
+
+        found: list[tuple[_Node, str | None, object, str | None]] = [
+            (node, None, None, None) for node in nodes if all(has(w, node.type.value, node.name) for w in words)
+        ]
+        found += [
+            (node, name, value, kind)
+            for node in nodes
+            if words
+            for name, value, kind in _set(node)
+            if all(has(w, node.type.value, node.name, name) for w in words) and any(has(w, name) for w in words)
+        ]
+        hits = [
+            Hit(row=_node_row(node, node.name), of=node.type.value)
+            if name is None
+            else Hit(row=_value_row(f"{_node_id(node)}/{name}", name, value, kind), of=f"{node.type.value} {node.name}")
+            for node, name, value, kind in found[:limit]
+        ]
+
+        return Found(hits=hits, count=len(found))
 
     def children(self, row_id: str) -> list[Row]:
         """Return the rows a row unfolds into; a leaf has none."""
