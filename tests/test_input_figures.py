@@ -93,7 +93,10 @@ def test_a_surface_is_a_surface_in_3d_each_point_named_with_its_exact_value() ->
     assert list(points.text) == [line for row in surface.text for line in row]
     assert (scene.xaxis.title.text, scene.yaxis.title.text, scene.zaxis.title.text) == ("x", "y", "PropulsionLoad")
     # green the lowest value, yellow the middle, red the highest
-    assert [surface.colorscale[i][1] for i in (0, 5, -1)] == ["rgb(0,104,55)", "rgb(255,255,191)", "rgb(165,0,38)"]
+    colors = figure.layout.coloraxis
+    assert surface.coloraxis == "coloraxis"
+    assert [colors.colorscale[i][1] for i in (0, 5, -1)] == ["rgb(0,104,55)", "rgb(255,255,191)", "rgb(165,0,38)"]
+    assert (colors.cmin, colors.cmax, colors.colorbar.title.text) == (0.5, 2.3, "PropulsionLoad")
     assert figure.layout.meta["note"] == "Values read through the calculator: its multiplier, addition and bounds applied"
 
 
@@ -130,10 +133,11 @@ def test_two_surfaces_compared_share_a_box_each_paler_and_see_through() -> None:
 
     assert [trace.type for trace in figure.data] == ["surface", "scatter3d", "surface", "scatter3d"]
     assert first.opacity == second.opacity < 1
-    assert (first.showscale, second.showscale) == (True, False)  # one scale for both
-    assert first.colorscale == second.colorscale
-    assert first.colorscale[0][1] != "rgb(0,104,55)"  # the colours of one alone, paler
-    assert (first.cmin, first.cmax) == (second.cmin, second.cmax) == (0.0, 28.0)  # a colour is one value on either
+    # one scale of colours, the layout's: a colour is one value on either, its bar there with either hidden
+    colors = figure.layout.coloraxis
+    assert first.coloraxis == second.coloraxis == "coloraxis"
+    assert colors.colorscale[0][1] != "rgb(0,104,55)"  # the colours of one alone, paler
+    assert (colors.cmin, colors.cmax) == (0.0, 28.0)
     assert [first.name, second.name] == ["Vessel vessel_oil", "Vessel vessel_methanol"]
     assert figure.layout.showlegend
     assert second_points.legendgroup == second.name  # the legend hides a surface's points too

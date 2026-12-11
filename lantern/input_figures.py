@@ -250,7 +250,11 @@ def _surfaces(leaves: list[GridLeaf], names: list[str] | None, label: str | None
     values = [value for leaf in leaves for line in leaf["z"] for value in line if value is not None]
     scale = {"cmin": min(values), "cmax": max(values)} if values else {}
     figure = go.Figure(
-        [trace for i, leaf in enumerate(leaves) for trace in _surface(leaf, names[i] if names else None, axes, i, scale)]
+        [trace for i, leaf in enumerate(leaves) for trace in _surface(leaf, names[i] if names else None, axes, i)]
+    )
+    # the layout's, not a surface's: a surface hidden in the legend takes its own colour bar with it
+    figure.update_layout(
+        coloraxis={"colorscale": _pale(_SCALE) if names else _SCALE, "colorbar": {"title": {"text": axes[2]}}, **scale}
     )
     # the camera a step further back than Plotly's, the box whole in the figure
     figure.update_scenes(
@@ -264,7 +268,7 @@ def _surfaces(leaves: list[GridLeaf], names: list[str] | None, label: str | None
     return figure
 
 
-def _surface(leaf: GridLeaf, name: str | None, axes: tuple[str, str, str], i: int, scale: dict[str, float]) -> list[Any]:
+def _surface(leaf: GridLeaf, name: str | None, axes: tuple[str, str, str], i: int) -> list[Any]:
     """
     Draw one table as a surface and its points: one alone in its colours, one compared, named, paler and see-through.
 
@@ -296,13 +300,10 @@ def _surface(leaf: GridLeaf, name: str | None, axes: tuple[str, str, str], i: in
             # Plotly keeps a grid of text as an array only
             text=np.array([[text[i][j] for j in of_x] for i in of_y], dtype=object),
             hoverinfo="text",
-            colorscale=_pale(_SCALE) if compared else _SCALE,
+            coloraxis="coloraxis",  # one scale of colours for both
             opacity=_SEE_THROUGH if compared else None,
-            showscale=i == 0,  # one scale for both
-            colorbar_title_text=axes[2],
             showlegend=compared,
             **group,
-            **scale,
         ),
         go.Scatter3d(
             x=[point[0] for point in points],
