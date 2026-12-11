@@ -89,6 +89,8 @@ def test_a_surface_is_a_surface_in_3d_each_point_named_with_its_exact_value() ->
     assert (list(points.x), list(points.z)) == ([6.5, 10.5, 6.5, 10.5], [0.5, 1.6, 0.8, 2.3])
     assert list(points.text) == [line for row in surface.text for line in row]
     assert (scene.xaxis.title.text, scene.yaxis.title.text, scene.zaxis.title.text) == ("x", "y", "PropulsionLoad")
+    # green the lowest value, yellow the middle, red the highest
+    assert [surface.colorscale[i][1] for i in (0, 5, -1)] == ["rgb(0,104,55)", "rgb(255,255,191)", "rgb(165,0,38)"]
     assert figure.layout.meta["note"] == "Values read through the calculator: its multiplier, addition and bounds applied"
 
 

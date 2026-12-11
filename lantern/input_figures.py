@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 VIEWS = {"figure": "Figure", "table": "Table"}
 # how Plotly draws a line between points, by how Navigate reads between them
 _LINE_SHAPES = {"LINEAR": "linear", "PREVIOUS": "hv", "NEXT": "vh", "NEAREST": "hvh", "NEAREST_UP": "hvh"}
-_LOW = "#f2f2f2"  # the low end of a surface's colour scale, the theme's colour its high end
+_SCALE = "RdYlGn_r"  # a surface's colours, as a traditional surface's: green its lowest value, yellow, red its highest
 _POINT = "#414141"  # the colour of a surface's points
 # what inputs of a kind are, as a message of a mix that cannot share a figure names them; single values join any kind,
 # and a grid is refused before
@@ -192,7 +192,7 @@ def _figure(drawn: list[tuple[Row, Leaf]], kind: str, colors: list[str]) -> go.F
     first = drawn[0][1]
 
     if first["shape"] == "grid":  # drawn alone
-        return _surface(first, colors[0], label)
+        return _surface(first, label)
 
     span = _span([leaf for _, leaf in drawn])
     traces = [_trace(leaf, name, color, span) for (_, leaf), name, color in zip(drawn, names, colors, strict=True)]
@@ -219,7 +219,7 @@ def _trace(leaf: Leaf, name: str, color: str, span: tuple[Any, Any] | None) -> A
     return go.Indicator(mode="number", value=value)
 
 
-def _surface(leaf: GridLeaf, color: str, label: str | None) -> go.Figure:
+def _surface(leaf: GridLeaf, label: str | None) -> go.Figure:
     """
     Draw a Surface's or a Timetable's table as a surface in 3D to turn, each point marked and named with its exact value.
 
@@ -250,7 +250,7 @@ def _surface(leaf: GridLeaf, color: str, label: str | None) -> go.Figure:
                 # Plotly keeps a grid of text as an array only
                 text=np.array([[text[i][j] for j in of_x] for i in of_y], dtype=object),
                 hoverinfo="text",
-                colorscale=[[0, _LOW], [1, color]],
+                colorscale=_SCALE,
                 colorbar_title_text=label,
             ),
             go.Scatter3d(

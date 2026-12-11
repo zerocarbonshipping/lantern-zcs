@@ -26,9 +26,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - A search of the inputs: nodes by type or name and attributes by name, such
   as `mainline capex`, narrowed to a type of node, which alone lists its nodes.
   The results are rows of the tree, to draw, compare or unfold.
-- A Surface or Timetable is a surface in 3D: drag to turn it, and the pointer
-  on it shows the exact value of the nearest point of its table, each point
-  marked. A table Navigate reads at the nearest point is drawn as steps.
+- A Surface or Timetable is a surface in 3D, green at its lowest value to red
+  at its highest: drag to turn it, and the pointer on it shows the exact value
+  of the nearest point of its table, each point marked. A table Navigate reads
+  at the nearest point is drawn as steps.
 
 ### Changed
 - Files of one name both load, named by the nearest folder their paths differ
